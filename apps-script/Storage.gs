@@ -5,7 +5,7 @@ function journalSheet_(){
  const s=SpreadsheetApp.openById(id);
  let t=s.getSheetByName('CommandJournal');
  if(!t){t=s.insertSheet('CommandJournal');t.appendRow(['request_id','utc_timestamp','action','input_json']);t.setFrozenRows(1);}
- return t;
+ const actorHeader=t.getRange(1,5);const value=actorHeader.getValue();if(value&&value!=='actor_email')throw Error('Actor column conflict');if(!value)actorHeader.setValue('actor_email');return t;
 }
 function replayJournal_(rows){
  let state=newSandbox();const seen=new Set();
@@ -14,7 +14,7 @@ function replayJournal_(rows){
 }
 function journalRows_(t){
  if(JSON.stringify(t.getRange(1,1,1,4).getValues()[0])!==JSON.stringify(['request_id','utc_timestamp','action','input_json']))throw Error('Journal schema mismatch');
- return t.getLastRow()>1?t.getRange(2,1,t.getLastRow()-1,4).getValues():[];
+ return t.getLastRow()>1?t.getRange(2,1,t.getLastRow()-1,5).getValues():[];
 }
 function journalCommand_(rows,requestId,action,input){
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
@@ -29,16 +29,26 @@ function requireOwner_(){
  const caller=Session.getActiveUser().getEmail(),owner=Session.getEffectiveUser().getEmail();
  if(!caller||!owner||caller.toLowerCase()!==owner.toLowerCase())throw Error('Owner-only development access');
 }
-function saveSandboxAction(requestId,action,input){
- requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
- try{const t=journalSheet_();const next=journalCommand_(journalRows_(t),requestId,action,input);
- if(!next.duplicate){t.appendRow([requestId,new Date().toISOString(),action,next.json]);SpreadsheetApp.flush();}
- return {duplicate:next.duplicate,result:next.result||null};
+function saveSandboxAction(requestId,action,input){const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+ const actor=actor_(),t=journalSheet_(),rows=journalRows_(t),state=replayJournal_(rows);
+ const perm=Object.prototype.hasOwnProperty.call(ACTION_PERMISSION,action)&&ACTION_PERMISSION[action];
+ if(!perm)throw Error('Unknown action');requirePermission_(actor,perm);
+ if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
+ const existing=rows.find(r=>r[0]===requestId);
+ if(existing){
+ if(rActor_(existing)!==actor.email||existing[2]!==action||existing[3]!==JSON.stringify(input))throw Error('Request ID conflict');
+ return {duplicate:true,result:null};
+ }
+ const makers=makerMap_(rows);
+ accessPolicy_(actor,action,input,state,makers);
+ const next=journalCommand_(rows,requestId,action,input);
+ t.appendRow([requestId,new Date().toISOString(),action,next.json,actor.email]);SpreadsheetApp.flush();
+ return {duplicate:false,result:{id:next.result.id}};
  }finally{lock.releaseLock();}
 }
-function loadSandboxState(){
- requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
- try{return replayJournal_(journalRows_(journalSheet_()));}finally{lock.releaseLock();}
+function loadSandboxState(){const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const actor=actor_();return scopedState_(actor,replayJournal_(journalRows_(journalSheet_())));}finally{lock.releaseLock();}
 }
 function testJournal(){
  const rows=[];const add=(id,action,input)=>{const r=journalCommand_(rows,id,action,input);if(!r.duplicate)rows.push([id,'DEMO',action,r.json]);return r;};
@@ -53,4 +63,11 @@ function testJournal(){
  if(sandboxStatement(state,l.id).contractOutstanding!==0||state.loans[0].status!=='CLOSED'||state.payments.length!==1)throw Error('Replay failed');
  let rejected=false;try{add('demo_006','repay',{...payment,amount:1});}catch(e){rejected=true;}if(!rejected)throw Error('Conflict not rejected');
  return {commands:rows.length,closedLoans:1,duplicatePrevented:true,conflictRejected:true};
+}
+
+function rActor_(row){return normalizeEmail_(row[4]);}
+function makerMap_(rows){
+ let s=newSandbox();const map=Object.create(null);
+ for(const r of rows){const next=sandboxAction(s,r[2],JSON.parse(r[3]));if(r[2]==='apply'&&rActor_(r))map[next.result.id]=rActor_(r);s=next.state;}
+ return map;
 }
