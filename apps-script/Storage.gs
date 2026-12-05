@@ -1,0 +1,56 @@
+// Development-only append-only command journal. Keep deployment owner-only.
+function journalSheet_(){
+ const id=PropertiesService.getScriptProperties().getProperty('DATABASE_ID');
+ if(!id)throw Error('Set DATABASE_ID in Script Properties');
+ const s=SpreadsheetApp.openById(id);
+ let t=s.getSheetByName('CommandJournal');
+ if(!t){t=s.insertSheet('CommandJournal');t.appendRow(['request_id','utc_timestamp','action','input_json']);t.setFrozenRows(1);}
+ return t;
+}
+function replayJournal_(rows){
+ let state=newSandbox();const seen=new Set();
+ for(const row of rows){const [id,time,action,json]=row;if(!id||seen.has(id))throw Error('Invalid journal request ID');seen.add(id);state=sandboxAction(state,action,JSON.parse(json)).state;}
+ return state;
+}
+function journalRows_(t){
+ if(JSON.stringify(t.getRange(1,1,1,4).getValues()[0])!==JSON.stringify(['request_id','utc_timestamp','action','input_json']))throw Error('Journal schema mismatch');
+ return t.getLastRow()>1?t.getRange(2,1,t.getLastRow()-1,4).getValues():[];
+}
+function journalCommand_(rows,requestId,action,input){
+ if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
+ const json=JSON.stringify(input);if(!json||json.length>10000)throw Error('Invalid input');
+ const state=replayJournal_(rows);
+ const existing=rows.find(r=>r[0]===requestId);
+ if(existing){if(existing[2]!==action||existing[3]!==json)throw Error('Request ID conflict');return {duplicate:true,state};}
+ const next=sandboxAction(state,action,input);
+ return {duplicate:false,state:next.state,result:next.result,json};
+}
+function requireOwner_(){
+ const caller=Session.getActiveUser().getEmail(),owner=Session.getEffectiveUser().getEmail();
+ if(!caller||!owner||caller.toLowerCase()!==owner.toLowerCase())throw Error('Owner-only development access');
+}
+function saveSandboxAction(requestId,action,input){
+ requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const t=journalSheet_();const next=journalCommand_(journalRows_(t),requestId,action,input);
+ if(!next.duplicate){t.appendRow([requestId,new Date().toISOString(),action,next.json]);SpreadsheetApp.flush();}
+ return {duplicate:next.duplicate,result:next.result||null};
+ }finally{lock.releaseLock();}
+}
+function loadSandboxState(){
+ requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{return replayJournal_(journalRows_(journalSheet_()));}finally{lock.releaseLock();}
+}
+function testJournal(){
+ const rows=[];const add=(id,action,input)=>{const r=journalCommand_(rows,id,action,input);if(!r.duplicate)rows.push([id,'DEMO',action,r.json]);return r;};
+ const c=add('demo_001','customer',{name:'Fictional Customer'}).result;
+ const p=add('demo_002','product',{name:'Demo loan',category:'microloan',rate:12,periods:12,frequency:12,method:'flat'}).result;
+ const a=add('demo_003','apply',{customerId:c.id,productId:p.id,principal:100000}).result;
+ add('demo_004','approve',{id:a.id});const l=add('demo_005','disburse',{id:a.id}).result;
+ const payment={loanId:l.id,amount:112000,reference:'TEST-PAY'};
+ add('demo_006','repay',payment);
+ if(!add('demo_006','repay',payment).duplicate||rows.length!==6)throw Error('Idempotency failed');
+ const state=replayJournal_(JSON.parse(JSON.stringify(rows)));
+ if(sandboxStatement(state,l.id).contractOutstanding!==0||state.loans[0].status!=='CLOSED'||state.payments.length!==1)throw Error('Replay failed');
+ let rejected=false;try{add('demo_006','repay',{...payment,amount:1});}catch(e){rejected=true;}if(!rejected)throw Error('Conflict not rejected');
+ return {commands:rows.length,closedLoans:1,duplicatePrevented:true,conflictRejected:true};
+}
