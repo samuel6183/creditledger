@@ -1,0 +1,35 @@
+// Pure sandbox lifecycle; no external payments or production records.
+function newSandbox(){return {customers:[],products:[],applications:[],loans:[],assets:[],payments:[],ledger:[],audit:[]};}
+function sandboxAction(state,action,input){
+ const s=JSON.parse(JSON.stringify(state));
+ const get=(rows,id)=>{const x=rows.find(r=>r.id===id);if(!x)throw Error('Record not found: '+id);return x;};
+ const id=(rows,p)=>p+(rows.length+1);
+ const money=n=>{if(!Number.isSafeInteger(n)||n<=0||n>100000000000)throw Error('Invalid amount');return n;};
+ const name=n=>{if(typeof n!=='string'||!n.trim()||n.length>100||/^[=+@-]/.test(n.trim()))throw Error('Invalid label');return n.trim();};
+ const post=(ref,lines)=>{if(lines.reduce((a,x)=>a+x.debit-x.credit,0)!==0)throw Error('Unbalanced journal');s.ledger.push({ref,lines});};
+ let result;
+ switch(action){
+ case 'customer': result={id:id(s.customers,'C'),name:name(input.name)};s.customers.push(result);break;
+ case 'product':
+ if(!['microloan','asset'].includes(input.category))throw Error('Invalid category');
+ quoteLoan(100000,input.rate,input.periods,input.frequency,input.method);
+ result={id:id(s.products,'P'),name:name(input.name),category:input.category,rate:input.rate,periods:input.periods,frequency:input.frequency,method:input.method};s.products.push(result);break;
+ case 'apply':{
+ get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
+ let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
+ result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING'};s.applications.push(result);break;}
+ case 'approve':{const a=get(s.applications,input.id);if(a.status!=='PENDING')throw Error('Not pending');a.status='APPROVED';result=a;break;}
+ case 'disburse':{const a=get(s.applications,input.id);if(a.status!=='APPROVED')throw Error('Not approved');const p=get(s.products,a.productId);
+ const schedule=quoteLoan(a.principal,p.rate,p.periods,p.frequency,p.method).map(r=>({...r,paidPrincipal:0,paidInterest:0}));
+ result={id:id(s.loans,'L'),customerId:a.customerId,applicationId:a.id,principal:a.principal,schedule,status:'ACTIVE'};s.loans.push(result);if(a.asset)s.assets.push({id:id(s.assets,'B'),loanId:result.id,...a.asset});a.status='DISBURSED';
+ post(result.id,[{account:'Loan principal receivable',debit:a.principal,credit:0},{account:'Cash',debit:0,credit:a.principal}]);break;}
+ case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
+ const due=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);if(amount>due)throw Error('Overpayment not supported');
+ let left=amount,principal=0,interest=0;for(const r of l.schedule){let v=Math.min(left,r.interestCents-r.paidInterest);r.paidInterest+=v;interest+=v;left-=v;v=Math.min(left,r.principalCents-r.paidPrincipal);r.paidPrincipal+=v;principal+=v;left-=v;}
+ result={id:id(s.payments,'R'),loanId:l.id,reference:ref,amount,principal,interest};s.payments.push(result);if(amount===due)l.status='CLOSED';
+ post(result.id,[{account:'Cash',debit:amount,credit:0},{account:'Loan principal receivable',debit:0,credit:principal},{account:'Interest income (sandbox cash basis)',debit:0,credit:interest}]);break;}
+ default:throw Error('Unknown action');
+ }
+ s.audit.push({action,reference:result.id});return {state:s,result};
+}
+function sandboxStatement(state,loanId){const l=state.loans.find(x=>x.id===loanId);if(!l)throw Error('Loan not found');const payments=state.payments.filter(x=>x.loanId===loanId);return {loanId,status:l.status,principal:l.principal,principalOutstanding:l.principal-payments.reduce((a,x)=>a+x.principal,0),contractOutstanding:l.schedule.reduce((a,r)=>a+r.totalCents-r.paidPrincipal-r.paidInterest,0),payments};}
