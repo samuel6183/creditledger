@@ -15,7 +15,7 @@ function resolveAccess_(email,owner,users,enabled){
  if(!email||!owner)throw Error('Authenticated identity unavailable');
  if(email===owner)return {email,role:'Owner',permissions:ACCESS_PERMISSIONS.slice(),limitCents:100000000000,owner:true};
  if(!enabled)throw Error('Employee access disabled');
- const user=users[email];
+ const user=Object.prototype.hasOwnProperty.call(users,email)?users[email]:null;
  if(!user||user.active!==true)throw Error('Access denied');
  return {email,role:user.role,permissions:user.permissions.slice(),limitCents:user.limitCents,owner:false};
 }
@@ -55,7 +55,7 @@ function setupAccessControl(){
  p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');
  console.log('ACCESS CONTROL READY; employee access remains disabled');
 }
-function getAccessProfile(){const a=actor_();return a;}
+function getAccessProfile(){const a=actor_();return {...a,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')};}
 function listAccessUsers(){const a=actor_();requirePermission_(a,'users.manage');if(!a.owner)throw Error('Owner manages access');return Object.entries(JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_USERS')||'{}')).map(([email,u])=>({email,...u}));}
 function saveAccessUser(input){
  const lock=LockService.getScriptLock();lock.waitLock(30000);
