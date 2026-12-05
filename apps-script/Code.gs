@@ -11,6 +11,7 @@ const TABLES = {
  Configuration:['key','value']
 };
 function setupDevelopment() {
+ requireOwner_();
  const p=PropertiesService.getScriptProperties();
  const id=p.getProperty('DATABASE_ID');
  if(!id) throw Error('Set DATABASE_ID in Script Properties first');
@@ -48,5 +49,6 @@ function testQuote(){
  return 'All seven checks passed';
 }
 function doGet(){
+ actor_();
  return HtmlService.createHtmlOutputFromFile('Index').setTitle('CreditLedger | Development');
 }
