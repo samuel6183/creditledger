@@ -48,7 +48,8 @@ function testQuote(){
  if(flat.reduce((s,r)=>s+r.interestCents,0)!==12000)throw Error('Flat interest failed');
  return 'All seven checks passed';
 }
-function doGet(){
+function doGet(e){
+ if(e&&e.parameter&&e.parameter.identity==='test')return identityPage_();
  actor_();
  return HtmlService.createHtmlOutputFromFile('Index').setTitle('CreditLedger | Development');
 }
