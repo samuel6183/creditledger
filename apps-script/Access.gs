@@ -1,0 +1,85 @@
+// Development only. Multi-user access remains disabled until identity is verified.
+const ACCESS_PERMISSIONS=['customers.read','customers.write','products.read','products.write','applications.read','applications.write','loans.approve','loans.disburse','loans.read','payments.read','payments.write','assets.read','accounting.read','audit.read','documents.read','documents.write','users.manage'];
+const ACTION_PERMISSION={customer:'customers.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write'};
+const ACCESS_ROLES={
+ 'Loan officer':['customers.read','customers.write','products.read','applications.read','applications.write','loans.read','documents.read','documents.write'],
+ 'Credit approver':['customers.read','products.read','applications.read','loans.approve','documents.read'],
+ 'Cashier':['customers.read','applications.read','loans.read','loans.disburse','payments.read','payments.write'],
+ 'Accountant':['loans.read','payments.read','accounting.read'],
+ 'Auditor':['audit.read','accounting.read','loans.read','payments.read'],
+ 'Administrator':ACCESS_PERMISSIONS.slice()
+};
+function normalizeEmail_(email){return String(email||'').trim().toLowerCase();}
+function resolveAccess_(email,owner,users,enabled){
+ email=normalizeEmail_(email);owner=normalizeEmail_(owner);
+ if(!email||!owner)throw Error('Authenticated identity unavailable');
+ if(email===owner)return {email,role:'Owner',permissions:ACCESS_PERMISSIONS.slice(),limitCents:100000000000,owner:true};
+ if(!enabled)throw Error('Employee access disabled');
+ const user=users[email];
+ if(!user||user.active!==true)throw Error('Access denied');
+ return {email,role:user.role,permissions:user.permissions.slice(),limitCents:user.limitCents,owner:false};
+}
+function requirePermission_(actor,permission){if(!actor.permissions.includes(permission))throw Error('Permission denied: '+permission);}
+function accessPolicy_(actor,action,input,state,makers){
+ const perm=Object.prototype.hasOwnProperty.call(ACTION_PERMISSION,action)&&ACTION_PERMISSION[action];
+ if(!perm)throw Error('Unknown action');
+ requirePermission_(actor,perm);
+ if(action==='approve'||action==='disburse'){
+ const a=state.applications.find(x=>x.id===input.id);
+ if(!a)throw Error('Application not found');
+ if(action==='approve'){
+ if(!makers[a.id])throw Error('Legacy application lacks verified maker; cannot approve');
+ if(makers[a.id]===actor.email)throw Error('Maker cannot approve own application');
+ if(a.principal>actor.limitCents)throw Error('Approval limit exceeded');
+ }
+ }
+}
+function scopedState_(actor,state){
+ const can=p=>actor.permissions.includes(p);
+ return {customers:can('customers.read')?state.customers:[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
+}
+function actor_(){
+ const p=PropertiesService.getScriptProperties(),owner=p.getProperty('SECURITY_OWNER_EMAIL');
+ if(!owner)throw Error('Run setupAccessControl as deployment owner first');
+ if(normalizeEmail_(Session.getEffectiveUser().getEmail())!==normalizeEmail_(owner))throw Error('Unexpected execution identity');
+ return resolveAccess_(Session.getActiveUser().getEmail(),owner,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),p.getProperty('EMPLOYEE_ACCESS_ENABLED')==='true');
+}
+function setupAccessControl(){
+ requireOwner_();
+ const p=PropertiesService.getScriptProperties(),email=normalizeEmail_(Session.getActiveUser().getEmail());
+ if(!email)throw Error('Owner identity unavailable');
+ const existing=p.getProperty('SECURITY_OWNER_EMAIL');
+ if(existing&&normalizeEmail_(existing)!==email)throw Error('Owner already configured');
+ p.setProperty('SECURITY_OWNER_EMAIL',email);
+ if(!p.getProperty('ACCESS_USERS'))p.setProperty('ACCESS_USERS','{}');
+ p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');
+ console.log('ACCESS CONTROL READY; employee access remains disabled');
+}
+function getAccessProfile(){const a=actor_();return a;}
+function listAccessUsers(){const a=actor_();requirePermission_(a,'users.manage');if(!a.owner)throw Error('Owner manages access');return Object.entries(JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_USERS')||'{}')).map(([email,u])=>({email,...u}));}
+function saveAccessUser(input){
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const a=actor_();if(!a.owner)throw Error('Owner manages access');const email=normalizeEmail_(input.email);
+ if(!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||email===a.email||email.length>254)throw Error('Invalid employee email');
+ if(!Object.prototype.hasOwnProperty.call(ACCESS_ROLES,input.role)||typeof input.active!=='boolean'||!Number.isSafeInteger(input.limitCents)||input.limitCents<0||input.limitCents>100000000000||!Array.isArray(input.permissions)||input.permissions.some(p=>!ACCESS_PERMISSIONS.includes(p)||p==='users.manage'))throw Error('Invalid employee settings');
+ const p=PropertiesService.getScriptProperties(),users=JSON.parse(p.getProperty('ACCESS_USERS')||'{}');
+ users[email]={role:input.role,active:input.active,limitCents:input.limitCents,permissions:[...new Set(input.permissions)]};
+ const json=JSON.stringify(users);if(json.length>8000)throw Error('Prototype user registry capacity exceeded');
+ p.setProperty('ACCESS_USERS',json);return {saved:true};
+ }finally{lock.releaseLock();}
+}
+function testAccessControl(){
+ const owner='owner@example.invalid',email='officer@example.invalid',users={};
+ users[email]={role:'Loan officer',active:true,limitCents:100000,permissions:ACCESS_ROLES['Loan officer'].slice()};
+ let checks=0;const check=(v)=>{if(!v)throw Error('Access test failed');checks++;};const deny=fn=>{let rejected=false;try{fn()}catch(e){rejected=true}check(rejected)};
+ deny(()=>resolveAccess_('',owner,users,true));deny(()=>resolveAccess_('unknown@example.invalid',owner,users,true));deny(()=>resolveAccess_(email,owner,users,false));
+ const a=resolveAccess_(email,owner,users,true);check(a.email===email);deny(()=>requirePermission_(a,'loans.approve'));deny(()=>requirePermission_(a,'documents.read.invalid'));
+ users[email].active=false;deny(()=>resolveAccess_(email,owner,users,true));users[email].active=true;
+ const admin=resolveAccess_(owner,owner,users,false);check(admin.owner);
+ const approver={email:'approver@example.invalid',permissions:['loans.approve'],limitCents:100000};
+ const s={applications:[{id:'A1',principal:100001}]};
+ deny(()=>accessPolicy_(approver,'approve',{id:'A1'},s,{A1:approver.email}));deny(()=>accessPolicy_(approver,'approve',{id:'A1'},s,{A1:email}));deny(()=>accessPolicy_(approver,'approve',{id:'A1'},s,{}));
+ s.applications[0].principal=100000;accessPolicy_(approver,'approve',{id:'A1'},s,{A1:email});checks++;
+ const data={customers:[1],products:[1],applications:[1],loans:[1],assets:[1],payments:[1],ledger:[1],audit:[1]};const view=scopedState_(a,data);check(view.customers.length===1&&view.ledger.length===0&&view.payments.length===0&&view.audit.length===0);
+ deny(()=>accessPolicy_(a,'repay',{},s,{}));console.log('ACCESS POLICY TESTS PASSED: '+checks);return checks;
+}
