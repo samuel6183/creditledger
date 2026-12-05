@@ -49,6 +49,8 @@ function testQuote(){
  return 'All seven checks passed';
 }
 function doGet(e){
+ if(e&&e.parameter&&(e.parameter.code||e.parameter.error))return oauthPage_(true);
+ if(e&&e.parameter&&e.parameter.oauth==='test')return oauthPage_(false);
  if(e&&e.parameter&&e.parameter.identity==='test')return identityPage_();
  actor_();
  return HtmlService.createHtmlOutputFromFile('Index').setTitle('CreditLedger | Development');
