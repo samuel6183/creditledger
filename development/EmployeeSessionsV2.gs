@@ -3,8 +3,9 @@
  * Requires original oauthConfig_, oauthTakeState_, oauthClassify_, resolveAccess_.
  * Do not deploy alongside unrestricted legacy RPC endpoints.
  * Session tokens are bearer credentials; never log, persist in browser storage,
- * or include in URLs. Cache eviction forces reauthentication.
+ * or include in URLs. Sessions have a fixed nine-hour lifetime. Only token digests are stored server-side.
  */
+const CL_SESSION_TTL_MS = 9 * 60 * 60 * 1000;
 function clSessionKey_(token){
  if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token))throw Error('Authentication required');
  return 'cl-session:'+oauthDigest_(token);
@@ -35,15 +36,22 @@ function clOAuthSessionComplete(state,binding,code){
   // Require owner-prebound subject for employees; email alone is insufficient.
   if(status==='REGISTERED_ACTIVE'&&(!users[email].oauthSubject||users[email].oauthSubject!==info.sub))throw Error('Account binding required');
   const actor=resolveAccess_(email,owner,users,p.getProperty('EMPLOYEE_ACCESS_ENABLED')==='true');
-  const token=oauthRandom_(),expires=Date.now()+1800000;
-  CacheService.getScriptCache().put(clSessionKey_(token),JSON.stringify({email,sub:info.sub,expires}),1800);
+  const now=Date.now();
+  const all=p.getProperties();
+  for(const [key,value] of Object.entries(all)){
+   if(key.startsWith('cl-session:')){
+    try{if(JSON.parse(value).expires<=now)p.deleteProperty(key);}catch(e){p.deleteProperty(key);}
+   }
+  }
+  const token=oauthRandom_(),expires=now+CL_SESSION_TTL_MS;
+  p.setProperty(clSessionKey_(token),JSON.stringify({email,sub:info.sub,expires}));
   return {token,expires,profile:{email:actor.email,role:actor.role,permissions:actor.permissions,limitCents:actor.limitCents}};
  }finally{lock.releaseLock();}
 }
 function clSessionActor_(token){
  const p=clAssertTestEnvironment_();
  if(p.getProperty('CL_V2_SESSIONS_ENABLED')!=='true')throw Error('Sessions disabled');
- const raw=CacheService.getScriptCache().get(clSessionKey_(token));
+ const raw=p.getProperty(clSessionKey_(token));
  if(!raw)throw Error('Session expired');
  const session=JSON.parse(raw);
  if(session.expires<=Date.now())throw Error('Session expired');
@@ -53,7 +61,7 @@ function clSessionActor_(token){
  if(!a.owner&&users[a.email].oauthSubject!==session.sub)throw Error('Account binding changed');
  return a;
 }
-function clSessionLogout(token){CacheService.getScriptCache().remove(clSessionKey_(token));return {signedOut:true};}
+function clSessionLogout(token){clAssertTestEnvironment_().deleteProperty(clSessionKey_(token));return {signedOut:true};}
 function clV2Profile(token){const a=clSessionActor_(token);return {email:a.email,role:a.role,permissions:a.permissions,limitCents:a.limitCents};}
 /** Owner must verify the subject through a trusted onboarding process first. */
 function clBindEmployeeSubject_(email,subject){
