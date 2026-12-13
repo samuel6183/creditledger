@@ -12,6 +12,7 @@ const CL_EXISTING_EXTENSIONS = {
  Assets:['asset_type','plate_number','make','model','year_of_manufacture','engine_number','chassis_number','colour'],
  Schedule:['instalment_id','paid_principal_cents','paid_interest_cents','fees_cents','paid_fees_cents'],
  Payments:['provider','direction','status','idempotency_key','confirmed_at'],
+ Documents:['owner_type','owner_id','application_id','uploaded_by','verification_status'],
  Audit:['reason']
 };
 const CL_NEW_TABLES = {
@@ -21,7 +22,7 @@ const CL_NEW_TABLES = {
  FamilyAddresses:['customer_id','contact_name','relationship','phone','address','landmark'],
  Guarantors:['guarantor_id','customer_id','full_name','national_id','kra_pin','phone','address','relationship'],
  Trackers:['tracker_id','asset_id','tracker_number','imei','sim_number','network','installation_status'],
- Documents:['document_id','owner_type','owner_id','application_id','document_type','private_file_id','uploaded_at','uploaded_by','verification_status'],
+ Documents:['document_id','customer_id','loan_id','category','file_name','mime_type','bytes','drive_file_id','uploaded_utc','sha256'],
  Assessments:['assessment_id','application_id','income_cents','non_debt_expenses_cents','existing_debt_cents','proposed_instalment_cents','current_dti','projected_dti','remaining_income_cents','policy_version','reviewed_by','reviewed_at'],
  Obligations:['obligation_id','assessment_id','provider','category','monthly_payment_cents','source','verification_status','external_reference'],
  Approvals:['decision_id','application_id','application_version','actor_id','decision','reason','created_at'],
