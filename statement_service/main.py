@@ -10,7 +10,9 @@ import hmac
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from fastapi import FastAPI, Header, HTTPException, UploadFile, File
+from fastapi import FastAPI, Header, HTTPException, UploadFile, File, Form
+from .pdf_extract import extract_pdf
+from pypdf.errors import PdfReadError
 
 app = FastAPI(title="CreditLedger Statement Intelligence", docs_url=None, redoc_url=None)
 MAX_BYTES = 5 * 1024 * 1024
@@ -84,7 +86,7 @@ def analyze_csv(raw):
             "eligible_for_automatic_approval": False}
 
 @app.post("/v1/analyze")
-async def analyze(file: UploadFile = File(...), authorization: str = Header(default="")):
+async def analyze(file: UploadFile = File(...), authorization: str = Header(default=""), password: str = Form(default="")):
     key = os.environ.get("CL_STATEMENT_API_KEY", "")
     if len(key) < 32 or not hmac.compare_digest(authorization, "Bearer " + key):
         raise HTTPException(401, "Unauthorized")
@@ -92,6 +94,11 @@ async def analyze(file: UploadFile = File(...), authorization: str = Header(defa
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "File too large")
     try:
-        return analyze_csv(raw)
-    except (ValueError, UnicodeError, csv.Error):
+        source_hash = __import__('hashlib').sha256(raw).hexdigest()
+        if raw.startswith(b"%PDF-"):
+            raw = extract_pdf(raw, password)
+        result = analyze_csv(raw)
+        result["source_sha256"] = source_hash
+        return result
+    except (ValueError, UnicodeError, csv.Error, PdfReadError):
         raise HTTPException(422, "Invalid or unsupported statement format") from None
