@@ -59,7 +59,7 @@ function setupAccessControl(){
  p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');
  console.log('ACCESS CONTROL READY; employee access remains disabled');
 }
-function getAccessProfile(){const a=actor_();return {...a,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')};}
+function getAccessProfile(){const a=actor_();return {...a,environment:storageEnvironment_().mode,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')};}
 function listAccessUsers(){const a=actor_();requirePermission_(a,'users.manage');if(!a.owner)throw Error('Owner manages access');return Object.entries(JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_USERS')||'{}')).map(([email,u])=>({email,...u}));}
 function saveAccessUser(input){
  const lock=LockService.getScriptLock();lock.waitLock(30000);
