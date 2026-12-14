@@ -13,12 +13,12 @@ function collectionSnapshot_(state,rows,asOf){
  const starts=new Map();for(const r of rows)if(r[2]==='disburse'){const a=JSON.parse(r[3]);starts.set(a.id,collectionDay_(r[1] instanceof Date?r[1].toISOString():r[1]));}
  const out={asOf,loans:[],principal:0,arrears:0,par30:0,par60:0,par90:0,unknownPrincipal:0,unknownCount:0};
  for(const l of state.loans){if(l.status!=='ACTIVE')continue;
- const a=state.applications.find(x=>x.id===l.applicationId),p=a&&state.products.find(x=>x.id===a.productId),start=starts.get(l.applicationId);
+ const a=state.applications.find(x=>x.id===l.applicationId),p=a&&state.products.find(x=>x.id===a.productId),start=l.restructureStart||starts.get(l.applicationId);
  const principal=l.schedule.reduce((v,r)=>v+r.principalCents-r.paidPrincipal,0),contract=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);
  out.principal+=principal;
  if(!start||!p||start>asOf){out.unknownPrincipal+=principal;out.unknownCount++;out.loans.push({id:l.id,customerId:l.customerId,principal,contract,dpd:null,arrears:null,nextDue:null,oldestDue:null});continue;}
  let arrears=0,oldestDue=null,nextDue=null,dueToday=0;
- for(const r of l.schedule){const date=collectionDate_(start,r.period,p.frequency),remaining=r.totalCents-r.paidPrincipal-r.paidInterest;if(remaining<=0)continue;if(date<asOf){arrears+=remaining;if(!oldestDue)oldestDue=date;}else{if(date===asOf)dueToday+=remaining;if(!nextDue)nextDue=date;}}
+ for(const r of l.schedule){const date=collectionDate_(start,r.period,l.restructureFrequency||p.frequency),remaining=r.totalCents-r.paidPrincipal-r.paidInterest;if(remaining<=0)continue;if(date<asOf){arrears+=remaining;if(!oldestDue)oldestDue=date;}else{if(date===asOf)dueToday+=remaining;if(!nextDue)nextDue=date;}}
  const dpd=oldestDue?Math.round((Date.parse(asOf)-Date.parse(oldestDue))/86400000):0;
  out.arrears+=arrears;if(dpd>30)out.par30+=principal;if(dpd>60)out.par60+=principal;if(dpd>90)out.par90+=principal;
  out.loans.push({id:l.id,customerId:l.customerId,principal,contract,start,dpd,arrears,nextDue,oldestDue,dueToday});
