@@ -2,7 +2,7 @@
 // retain original schedules, independent approval, no cash or ledger posting.
 function restructureRequest_(s,input){
  const l=s.loans.find(x=>x.id===input.loanId);
- if(!l||l.status!=='ACTIVE'||l.restructurePending||l.settlement)throw Error('Eligible active loan required');
+ if(!l||l.status!=='ACTIVE'||l.restructurePending||l.writeOffPending||l.settlement)throw Error('Eligible active loan required');
  const principal=l.schedule.reduce((v,r)=>v+r.principalCents-r.paidPrincipal,0),interest=l.schedule.reduce((v,r)=>v+r.interestCents-r.paidInterest,0);
  if(principal<=0||input.expectedPrincipal!==principal||input.expectedInterest!==interest||input.waiveInterest!==interest)throw Error('Refresh balances and explicitly authorize all old unpaid interest to be waived');
  if(typeof input.actor!=='string'||!input.actor||typeof input.reason!=='string'||input.reason.trim().length<5||input.reason.length>500)throw Error('Maker and reason required');
