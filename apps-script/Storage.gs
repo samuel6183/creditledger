@@ -38,9 +38,10 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  const existing=rows.find(r=>r[0]===requestId);
  if(existing){
  if(existing[2]==='cancelRequest')throw Error('Request cancelled; submit a new request');
- if(rActor_(existing)!==actor.email||existing[2]!==action||existing[3]!==JSON.stringify(input))throw Error('Request ID conflict');
+ if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))))throw Error('Request ID conflict');
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
+ input=feePolicyInput_(action,input);
  if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
  const makers=action==='approve'?makerMap_(rows):{};
  accessPolicy_(actor,action,input,state,makers);
