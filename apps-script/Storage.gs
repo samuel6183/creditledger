@@ -2,6 +2,7 @@
 function journalSheet_(){
  const id=storageEnvironment_().db;
  if(!id)throw Error('Set DATABASE_ID in Script Properties');
+ assertPrivateDatabase_(id);
  const s=SpreadsheetApp.openById(id);
  let t=s.getSheetByName('CommandJournal');
  if(!t){t=s.insertSheet('CommandJournal');t.appendRow(['request_id','utc_timestamp','action','input_json']);t.setFrozenRows(1);}
