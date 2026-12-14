@@ -1,6 +1,6 @@
 // V2 fees and performance helpers. Synthetic sandbox cash receipts only.
 const FEE_POLICY_V1={registration:50000,processingBps:400};
-function feePolicyInput_(action,input){return ['customer','apply'].includes(action)?{...input,feePolicy:1}:action==='disburse'?{...input,deductProcessing:1}:input;}
+function feePolicyInput_(action,input){return action==='customer'?{...input,feePolicy:1,profileVersion:1}:action==='apply'?{...input,feePolicy:1}:action==='disburse'?{...input,deductProcessing:1}:input;}
 function feeDue_(state,kind,id){
  if(kind==='registration'){const c=state.customers.find(x=>x.id===id);if(!c||c.feePolicy!==1)throw Error('No registration fee assessed');return {amount:FEE_POLICY_V1.registration,customerId:c.id};}
  if(kind==='processing'){const a=state.applications.find(x=>x.id===id);if(!a||a.feePolicy!==1)throw Error('No processing fee assessed');return {amount:Math.round(a.principal*FEE_POLICY_V1.processingBps/10000),customerId:a.customerId};}
