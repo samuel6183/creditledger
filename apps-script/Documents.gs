@@ -2,7 +2,7 @@
 const DOCUMENT_TYPES=['National ID','Passport','Loan agreement','M-Pesa statement','Bank statement','Valuation report','Logbook','Insurance','Guarantor document','Guarantor 1 M-Pesa statement','Guarantor 2 M-Pesa statement','Payslip','Other'];
 const DOCUMENT_HEADERS=['document_id','customer_id','loan_id','category','file_name','mime_type','bytes','drive_file_id','uploaded_utc','sha256'];
 function documentContext_(){
- requireOwner_();
+ actor_();
  const p=PropertiesService.getScriptProperties(),rootId=p.getProperty('DOCUMENTS_FOLDER_ID'),dbId=p.getProperty('DATABASE_ID');
  if(!rootId||!dbId)throw Error('Set DOCUMENTS_FOLDER_ID and DATABASE_ID in Script Properties');
  const root=DriveApp.getFolderById(rootId);
@@ -28,11 +28,11 @@ function validateDocument_(name,mime,bytes){
  if(!pdf&&!jpg&&!png)throw Error('Only PDF, JPEG and PNG files with matching signatures are accepted');
 }
 function listDocuments(customerId){
- requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
+ requirePermission_(actor_(),'documents.read');const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{const {t}=documentContext_();return documentRows_(t).filter(r=>!customerId||r[1]===customerId).map(r=>({id:r[0],customerId:r[1],loanId:r[2],category:r[3],name:r[4],mime:r[5],bytes:r[6],uploaded:String(r[8]),url:'https://drive.google.com/open?id='+encodeURIComponent(r[7])}));}finally{lock.releaseLock();}
 }
 function uploadDocument(input){
- requireOwner_();
+ requirePermission_(actor_(),'documents.write');
  if(!input||!/^doc-[a-zA-Z0-9_-]{8,100}$/.test(input.id)||!DOCUMENT_TYPES.includes(input.category)||typeof input.base64!=='string'||input.base64.length>7000000)throw Error('Invalid upload request');
  const bytes=Utilities.base64Decode(input.base64);validateDocument_(input.name,input.mime,bytes);
  const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
