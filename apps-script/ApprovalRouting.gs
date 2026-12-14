@@ -6,10 +6,12 @@ function eligibleApprovers_(actor,a,maker,users,owner){
 function approvalAssignment_(state,input){
  const a=state.applications.find(x=>x.id===input.applicationId);
  if(!a||a.status!=='PENDING'||!a.assessment||!a.assessment.fits)throw Error('Pending application with passing assessment required');
+ if(a.correction&&a.correction.appraiser!==input.sender)throw Error('Only the original appraiser may resubmit a returned application');
  if(!input.approver||!input.sender||input.approver===input.sender||input.assessmentHash!==a.assessment.hash||input.assessmentCreated!==a.assessment.created)throw Error('Invalid assignment or stale assessment');
  return {approver:input.approver,sender:input.sender,created:input.created,assessmentHash:input.assessmentHash,assessmentCreated:input.assessmentCreated};
 }
 function approverGate_(actor,a){
+ if(a.correction)throw Error('Returned for correction; resubmission required');
  const x=a.assignment;if(!x)throw Error('Assign an independent approver first');
  if(x.approver!==actor.email||x.sender===actor.email)throw Error('Only the assigned independent approver may approve');
  if(!a.assessment||x.assessmentHash!==a.assessment.hash||x.assessmentCreated!==a.assessment.created)throw Error('Assessment changed; submit for approval again');
@@ -19,14 +21,15 @@ function getApprovalCandidates(applicationId){
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{const rows=journalRows_(journalSheet_()),state=replayJournal_(rows),a=state.applications.find(x=>x.id===applicationId);if(!a||a.status!=='PENDING')throw Error('Pending application required');
  const p=PropertiesService.getScriptProperties(),maker=makerMap_(rows)[a.id];if(!maker)throw Error('Verified maker required');
- if(!actor.owner&&actor.email!==maker&&actor.email!==a.assignment?.sender)throw Error('Only appraiser or owner can route application');
+ if(!actor.owner&&actor.email!==maker&&actor.email!==a.assignment?.sender&&actor.email!==a.correction?.appraiser)throw Error('Only appraiser or owner can route application');
  return eligibleApprovers_(actor,a,maker,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),normalizeEmail_(p.getProperty('SECURITY_OWNER_EMAIL')));
  }finally{lock.releaseLock();}
 }
 function assignmentInput_(actor,state,rows,input){
  const a=state.applications.find(x=>x.id===input.applicationId);if(!a||a.status!=='PENDING')throw Error('Pending application required');
  const maker=makerMap_(rows)[a.id];if(!maker)throw Error('Verified maker required');
- if(!actor.owner&&actor.email!==maker&&actor.email!==a.assignment?.sender)throw Error('Only appraiser or owner can route application');
+ if(!actor.owner&&actor.email!==maker&&actor.email!==a.assignment?.sender&&actor.email!==a.correction?.appraiser)throw Error('Only appraiser or owner can route application');
+ if(a.correction&&a.correction.appraiser!==actor.email)throw Error('Only the original appraiser may resubmit');
  const p=PropertiesService.getScriptProperties(),approver=normalizeEmail_(input.approver);
  if(!eligibleApprovers_(actor,a,maker,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),normalizeEmail_(p.getProperty('SECURITY_OWNER_EMAIL'))).includes(approver))throw Error('Approver not eligible');
  assessmentGate_(state,a.id,new Date().toISOString());
@@ -44,4 +47,31 @@ function testApprovalRouting(){
  deny(()=>approverGate_({email:owner},a));approverGate_({email:other},a);check(true);
  a.assessment.created='NEW';deny(()=>approverGate_({email:other},a));a.status='APPROVED';check(approvalQueue_(s,other).length===0);
  console.log('APPROVAL ROUTING TESTS PASSED: '+n);return n;
+}
+
+function returnCorrection_(state,input){
+ const a=state.applications.find(x=>x.id===input.applicationId);
+ if(!a||a.status!=='PENDING'||!a.assignment||a.correction)throw Error('Assigned pending application required');
+ if(input.actor!==a.assignment.approver||input.actor===a.assignment.sender||input.assignmentCreated!==a.assignment.created)throw Error('Only the currently assigned independent approver may return this application');
+ const reason=typeof input.reason==='string'?input.reason.trim():'';
+ if(reason.length<5||reason.length>1000)throw Error('Correction reason must be 5–1000 characters');
+ return {appraiser:a.assignment.sender,approver:input.actor,reason,created:input.created,assignmentCreated:a.assignment.created};
+}
+function correctionInput_(actor,state,input){
+ const a=state.applications.find(x=>x.id===input.applicationId);
+ if(!a||!a.assignment||a.assignment.created!==input.assignmentCreated)throw Error('Assignment changed; refresh the queue');
+ const v={applicationId:a.id,assignmentCreated:input.assignmentCreated,reason:String(input.reason||'').trim(),actor:actor.email,created:new Date().toISOString()};
+ returnCorrection_(state,v);return v;
+}
+function testApprovalCorrections(){
+ requireOwner_();let n=0;const check=v=>{if(!v)throw Error('Correction check '+(n+1));n++},deny=f=>{let bad=false;try{f()}catch(e){bad=true}check(bad)};
+ const sender='appraiser@example.invalid',approver='approver@example.invalid',a={id:'A1',status:'PENDING',assessment:{fits:true,hash:'H',created:'D'},assignment:{sender,approver,created:'T',assessmentHash:'H',assessmentCreated:'D'}};
+ let s={...newSandbox(),applications:[a]};
+ const v={applicationId:a.id,assignmentCreated:'T',actor:approver,reason:'Verify stated income',created:'R'};
+ deny(()=>returnCorrection_(s,{...v,actor:sender}));deny(()=>returnCorrection_(s,{...v,reason:''}));deny(()=>returnCorrection_(s,{...v,assignmentCreated:'STALE'}));
+ s=sandboxAction(s,'returnCorrection',v).state;let b=s.applications[0];check(b.status==='PENDING'&&!b.assignment&&b.correction.appraiser===sender);check(b.correctionHistory.length===1);check(approvalQueue_(s,approver).length===0);deny(()=>approverGate_({email:approver},b));deny(()=>returnCorrection_(s,v));
+ const assignment={applicationId:a.id,sender,approver,created:'T2',assessmentHash:'H',assessmentCreated:'D'};
+ deny(()=>approvalAssignment_(s,{...assignment,sender:'other@example.invalid'}));
+ s=sandboxAction(s,'assignApproval',assignment).state;b=s.applications[0];check(!b.correction&&b.correctionHistory.length===1);check(approvalQueue_(s,approver).length===1);approverGate_({email:approver},b);check(true);
+ check(s.ledger.length===0);console.log('APPROVAL CORRECTION TESTS PASSED: '+n);return n;
 }
