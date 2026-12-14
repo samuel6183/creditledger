@@ -20,7 +20,7 @@ function creditAppraisal_(state,applicationId,now,documents,events){
  return {version:'1.0.0',generated:now,customer:{id:c.id,name:c.name},application:{id:a.id,status:a.status,principal:a.principal},product:{id:p.id,name:p.name,category:p.category,rate:p.rate,method:p.method,periods:p.periods,frequency:p.frequency},quotation:{interest:schedule.reduce((s,r)=>s+r.interestCents,0),total:schedule.reduce((s,r)=>s+r.totalCents,0),maxInstallment:Math.max(...schedule.map(r=>r.totalCents))},assessment,creditReviews:a.creditReviews||[],gate,exposure,totalOutstanding:total,otherPending,asset:a.asset||null,collateral:a.asset?collateralSummary_(state,a,now):null,documents:docs,events:events.filter(e=>e.reference===a.id),warnings:[...new Set(warnings)],recommendation:'Independent manual review required; no automated recommendation or approval'};
 }
 function getCreditAppraisal(applicationId){
- requireOwner_();if(!actor_().owner)throw Error('Owner only');
+ requirePermission_(actor_(),'applications.read');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
  const rows=journalRows_(journalSheet_()),state=replayJournal_(rows);
