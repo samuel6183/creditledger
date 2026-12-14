@@ -41,6 +41,8 @@ function sandboxAction(state,action,input,internalReplay){
  case 'followUp':{result=followUpRecord_(s,input);s.followUps=(s.followUps||[]).concat([result]);break;}
  case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
  case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
+ case 'requestRestructure':{result=restructureRequest_(s,input);get(s.loans,input.loanId).restructurePending=result;break;}
+ case 'decideRestructure':{result=restructureDecision_(s,input);break;}
  case 'earlySettlement':{result=earlySettlement_(s,input);break;}
  case 'reverseRepayment':{result=reverseRepayment_(s,input);break;}
  case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if((s.financeEntries||[]).some(p=>p.reference.toUpperCase()===ref.toUpperCase())||s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
