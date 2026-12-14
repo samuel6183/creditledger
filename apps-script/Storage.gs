@@ -38,7 +38,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  const existing=rows.find(r=>r[0]===requestId);
  if(existing){
  if(existing[2]==='cancelRequest')throw Error('Request cancelled; submit a new request');
- if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))&&!(action==='returnCorrection'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).assignmentCreated===input.assignmentCreated&&JSON.parse(existing[3]).reason===String(input.reason||'').trim())&&!(action==='assignApproval'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).approver===normalizeEmail_(input.approver))))throw Error('Request ID conflict');
+ if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))&&!(['returnCorrection','rejectApplication'].includes(action)&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).assignmentCreated===input.assignmentCreated&&JSON.parse(existing[3]).reason===String(input.reason||'').trim())&&!(action==='assignApproval'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).approver===normalizeEmail_(input.approver))))throw Error('Request ID conflict');
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
@@ -49,6 +49,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  input=feePolicyInput_(action,input);
  if(action==='assignApproval')input=assignmentInput_(actor,state,rows,input);
  if(action==='returnCorrection')input=correctionInput_(actor,state,input);
+ if(action==='rejectApplication')input=rejectionInput_(actor,state,rows,input);
  if(action==='approve'||action==='disburse'){assessmentGate_(state,input.id,new Date().toISOString());requireApplicationParties_(state,input.id);}
  const makers=action==='approve'?makerMap_(rows):{};
  accessPolicy_(actor,action,input,state,makers);
