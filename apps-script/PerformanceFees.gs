@@ -1,0 +1,42 @@
+// V2 fees and performance helpers. Synthetic sandbox cash receipts only.
+const FEE_POLICY_V1={registration:50000,processingBps:400};
+function feeDue_(state,kind,id){
+ if(kind==='registration'){const c=state.customers.find(x=>x.id===id);if(!c||c.feePolicy!==1)throw Error('No registration fee assessed');return {amount:FEE_POLICY_V1.registration,customerId:c.id};}
+ if(kind==='processing'){const a=state.applications.find(x=>x.id===id);if(!a||a.feePolicy!==1)throw Error('No processing fee assessed');return {amount:Math.round(a.principal*FEE_POLICY_V1.processingBps/10000),customerId:a.customerId};}
+ throw Error('Unknown fee type');
+}
+function feeReceipt_(state,input){
+ const due=feeDue_(state,input.kind,input.targetId);
+ if(!due.amount)throw Error('Fee rounds to zero');
+ if((state.fees||[]).some(x=>x.kind===input.kind&&x.targetId===input.targetId))throw Error('Fee already collected');
+ if(typeof input.reference!=='string'||! /^[A-Za-z0-9][A-Za-z0-9 _-]{0,99}$/.test(input.reference))throw Error('Invalid receipt reference');
+ if((state.fees||[]).some(x=>x.reference===input.reference)||state.payments.some(x=>x.reference===input.reference))throw Error('Duplicate receipt reference');
+ return {id:'F'+((state.fees||[]).length+1),kind:input.kind,targetId:input.targetId,customerId:due.customerId,amount:due.amount,reference:input.reference};
+}
+function workspaceState_(actor,rows){return scopedState_(actor,replayJournal_(rows));}
+function loadWorkspace(){
+ const start=Date.now(),actor=actor_(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const rows=journalRows_(journalSheet_());return {profile:{...actor,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')},state:workspaceState_(actor,rows),serverMs:Date.now()-start};}finally{lock.releaseLock();}
+}
+function resolvePendingRequest(requestId,action,input){
+ const actor=actor_();if(!actor.owner)throw Error('Owner only');
+ if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const t=journalSheet_(),rows=journalRows_(t),old=rows.find(r=>r[0]===requestId);
+ if(old){if(rActor_(old)!==actor.email)throw Error('Request owner mismatch');if(old[2]!=='cancelRequest'&&(old[2]!==action||old[3]!==JSON.stringify(input)))throw Error('Request ID conflict');return {status:old[2]==='cancelRequest'?'cancelled':'saved',state:workspaceState_(actor,rows)};}
+ // Reserve the request ID so a delayed original submission cannot commit later.
+ t.appendRow([requestId,new Date().toISOString(),'cancelRequest','{}',actor.email]);SpreadsheetApp.flush();
+ return {status:'cancelled',state:workspaceState_(actor,rows)};
+ }finally{lock.releaseLock();}
+}
+function testFeesV2(){
+ requireOwner_();let s=newSandbox(),n=0;const act=(a,i)=>{const r=sandboxAction(s,a,i);s=r.state;return r.result},check=v=>{if(!v)throw Error('V2 check '+(n+1));n++},deny=f=>{let rejected=false;try{f()}catch(e){rejected=true}check(rejected)};
+ const c=act('customer',{name:'Synthetic',feePolicy:1}),old=act('customer',{name:'Legacy'});
+ const p=act('product',{name:'Demo',category:'microloan',rate:12,periods:12,frequency:12,method:'flat'}),a=act('apply',{customerId:c.id,productId:p.id,principal:40000000,feePolicy:1});
+ check(feeDue_(s,'registration',c.id).amount===50000);check(feeDue_(s,'processing',a.id).amount===1600000);deny(()=>feeDue_(s,'registration',old.id));
+ const f=act('fee',{kind:'registration',targetId:c.id,reference:'DEMO-F1'});check(f.amount===50000);
+ deny(()=>act('fee',{kind:'registration',targetId:c.id,reference:'DEMO-F2'}));deny(()=>act('fee',{kind:'processing',targetId:a.id,reference:'DEMO-F1'}));
+ act('fee',{kind:'processing',targetId:a.id,reference:'DEMO-F2'});check(s.fees.length===2);check(s.ledger.every(j=>j.lines.reduce((v,l)=>v+l.debit-l.credit,0)===0));check(s.applications[0].principal===40000000);check(s.payments.length===0);
+ const rows=[['cancel_01','DEMO','cancelRequest','{}','owner']];check(replayJournal_(rows).customers.length===0);deny(()=>journalCommand_(rows,'cancel_01','customer',{name:'Delayed'}));
+ console.log('V2 FEE AND RECOVERY TESTS PASSED: '+n);return n;
+}
