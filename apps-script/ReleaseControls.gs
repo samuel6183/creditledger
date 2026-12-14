@@ -24,8 +24,8 @@ function previewPenalty(loanId,policy){
  try{const rows=journalRows_(journalSheet_()),s=replayJournal_(rows),day=collectionDay_(new Date().toISOString()),r=collectionSnapshot_(s,rows,day).loans.find(x=>x.id===loanId);
  if(!r||r.dpd===null)throw Error('Active loan with known dates required');
  const l=s.loans.find(x=>x.id===loanId),a=s.applications.find(x=>x.id===l.applicationId),p=s.products.find(x=>x.id===a.productId);
- let total=0;for(const i of l.schedule){const due=collectionDate_(r.start,i.period,p.frequency),days=Math.max(0,Math.round((Date.parse(day)-Date.parse(due))/86400000)),principal=i.principalCents-i.paidPrincipal,instalment=i.totalCents-i.paidPrincipal-i.paidInterest;total+=penaltyQuote_(principal,instalment,days,policy);}
- return {loanId,asOf:day,estimate:policy.enabled===true?Math.min(policy.capCents,total):0,arrears:r.arrears,dpd:r.dpd,posted:false};
+ let total=0;for(const i of l.schedule){const due=collectionDate_(r.start,i.period,l.restructureFrequency||p.frequency),days=Math.max(0,Math.round((Date.parse(day)-Date.parse(due))/86400000)),principal=i.principalCents-i.paidPrincipal,instalment=i.totalCents-i.paidPrincipal-i.paidInterest;total+=penaltyQuote_(principal,instalment,days,policy);}
+ const estimate=policy.enabled===true?Math.min(policy.capCents,total):0;return {loanId,asOf:day,estimate,additional:Math.max(0,estimate-penaltyTotals_(l).charge),arrears:r.arrears,dpd:r.dpd,posted:false};
  }finally{lock.releaseLock();}
 }
 function testReleaseControls(){
