@@ -38,7 +38,7 @@ function mpesaAnalyze_(input){
  return {version:MPESA_VERSION,start,end,transactions:seen.size,opening:mpesaMoney_(input.opening),closing:previous,totals:{...totals,net:totals.inflow-totals.outflow},monthly,classification:'Operator-supplied; unverified',status:'REVIEW_REQUIRED',warnings:['Synthetic development only','Reconciliation checks arithmetic, not authenticity or completeness','Categories require manual verification; transfers and loan proceeds are not income','No automated lending decision or affordability recommendation']};
 }
 function analyzeMpesaStatement(input){
- requireOwner_();const actor=actor_();if(!actor.owner)throw Error('Owner only');
+ const actor=actor_();requirePermission_(actor,'applications.write');
  if(!input||input.synthetic!==true)throw Error('Synthetic statements only');
  if(!loadSandboxState().customers.some(c=>c.id===input.customerId))throw Error('Customer not found');
  return {...mpesaAnalyze_(input),customerId:input.customerId};
