@@ -42,6 +42,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
+ if(action==='followUp'){if(!actor.owner)throw Error('Owner only');if(input.recordedDay!==collectionDay_(new Date().toISOString()))throw Error('Refresh collections before recording contact');}
  if(action==='apply')registrationGate_(state,input.customerId);
  input=feePolicyInput_(action,input);
  if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
