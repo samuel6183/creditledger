@@ -1,6 +1,6 @@
 // Development only. Multi-user access remains disabled until identity is verified.
 const ACCESS_PERMISSIONS=['customers.read','customers.write','products.read','products.write','applications.read','applications.write','loans.approve','loans.disburse','loans.read','payments.read','payments.write','assets.read','accounting.read','audit.read','documents.read','documents.write','users.manage'];
-const ACTION_PERMISSION={customer:'customers.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
+const ACTION_PERMISSION={customer:'customers.write',customerProfile:'customers.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
 const ACCESS_ROLES={
  'Loan officer':['customers.read','customers.write','products.read','applications.read','applications.write','loans.read','documents.read','documents.write'],
  'Credit approver':['customers.read','products.read','applications.read','loans.approve','documents.read'],
