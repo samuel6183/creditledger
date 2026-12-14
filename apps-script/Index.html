@@ -65,6 +65,7 @@ function documentView(){
 }
 
 let assessmentPending=null;
+let reviewPending=null;
 function appraisalButton(a){
  if(!profile.owner)return 'Owner only';
  const b=el('button','Appraisal','secondary');b.onclick=async()=>{
@@ -86,7 +87,25 @@ function appraisalButton(a){
  panel.append(el('h3','KYC and document inventory — presence only'));table(panel,['Document ID','Category','Linked loan','Uploaded'],r.documents.map(x=>[x.id,x.category,x.loanId||'Customer-level',x.uploaded]));
  panel.append(el('h3','Recorded application events'));table(panel,['Action','Timestamp','Actor'],r.events.map(x=>[x.action,x.time,x.actor]));
  panel.append(el('h3','Review warnings'));r.warnings.forEach(w=>panel.append(el('p',w)));
- panel.append(el('h3','Credit officer review'),el('p',r.recommendation),el('p','Reviewer notes: __________________________________________'),el('p','Name / signature: ____________________ Date: ______________'));
+ panel.append(el('h3','Credit officer evidence review'),el('p',r.recommendation));
+ (r.creditReviews||[]).slice().reverse().forEach(x=>{panel.append(el('h3',x.created+' — '+x.recommendation),el('p','Reviewer: '+x.actor+' | '+(r.assessment&&x.assessmentHash===r.assessment.hash&&x.assessmentCreated===r.assessment.created?'Current assessment':'Historical assessment')),el('p',x.notes));table(panel,['Evidence','Officer status'],Object.entries(x.checks));});
+ if(!r.creditReviews?.length)panel.append(el('p','No saved officer reviews.'));
+ if(r.assessment&&r.application.status==='PENDING'){
+ const edit=el('div');edit.className='appraisal-no-print';panel.append(edit);
+ const statuses=['Not reviewed','Evidence incomplete','Reviewed by officer'];
+ const keys=['income','obligations','identity','documents','collateral','repaymentHistory'];
+ const labels=['Income evidence','External obligations','Identity','Supporting documents','Collateral','Repayment history'];
+ const fields=keys.map((k,i)=>field(k,labels[i],'select',{options:(k==='collateral'&&!r.asset?[...statuses,'Not applicable']:statuses).map(x=>[x,x])}));
+ fields.push(field('recommendation','Human recommendation','select',{options:['Further evidence required','Refer for independent review','Recommend reconsideration'].map(x=>[x,x])}));
+ const f=form(edit,fields,'Save officer review',async v=>{
+ if(busy)return;const payload={synthetic:true,applicationId:a.id,assessmentHash:r.assessment.hash,assessmentCreated:r.assessment.created,checks:Object.fromEntries(keys.map(k=>[k,v[k]])),recommendation:v.recommendation,notes:notes.value};
+ const signature=JSON.stringify(payload);if(reviewPending&&reviewPending.signature!==signature){msg('Previous review unresolved; retry identical input.',true);return}
+ if(!reviewPending)reviewPending={signature,id:crypto.randomUUID?crypto.randomUUID():'review-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
+ toggle(true);let saved=false;try{await rpc('saveCreditReview',[reviewPending.id,payload]);reviewPending=null;saved=true;msg('Review saved; no approval made')}catch(e){msg(e.message,true)}finally{toggle(false)}if(saved)b.click();
+ });
+ const label=el('label','Synthetic review notes (5–2000 characters)'),notes=el('textarea');notes.required=true;notes.minLength=5;notes.maxLength=2000;notes.rows=4;label.style.gridColumn='1 / -1';label.append(notes);f.prepend(label);
+ }
+ panel.append(el('p','Name / signature: ____________________ Date: ______________'));
  panel.scrollIntoView({behavior:'smooth'});
  }catch(e){msg(e.message,true)}finally{toggle(false)}
  };return b;
