@@ -9,6 +9,8 @@ function sandboxAction(state,action,input,internalReplay){
  const post=(ref,lines)=>{if(lines.reduce((a,x)=>a+x.debit-x.credit,0)!==0)throw Error('Unbalanced journal');s.ledger.push({ref,lines});};
  let result;
  switch(action){
+ case 'capital':
+ case 'expense':{result=financeEntry_(s,input,action);s.financeEntries=(s.financeEntries||[]).concat([result]);const amount=result.amount;post(result.id,action==='capital'?[{account:'Cash',debit:amount,credit:0},{account:'Owner capital',debit:0,credit:amount}]:[{account:'Operating expense: '+result.category,debit:amount,credit:0},{account:'Cash',debit:0,credit:amount}]);break;}
  case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.profileVersion===1?customerProfile_(s,input):{}),...(input.feePolicy===1?{feePolicy:1}:{})};s.customers.push(result);break;
  case 'customerProfile':{const c=get(s.customers,input.id);Object.assign(c,customerProfile_(s,input));result=c;break;}
  case 'product':
@@ -40,7 +42,7 @@ function sandboxAction(state,action,input,internalReplay){
  case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
  case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
  case 'reverseRepayment':{result=reverseRepayment_(s,input);break;}
- case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
+ case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if((s.financeEntries||[]).some(p=>p.reference.toUpperCase()===ref.toUpperCase())||s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
  const due=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);if(amount>due)throw Error('Overpayment not supported');
  let left=amount,principal=0,interest=0;for(const r of l.schedule){let v=Math.min(left,r.interestCents-r.paidInterest);r.paidInterest+=v;interest+=v;left-=v;v=Math.min(left,r.principalCents-r.paidPrincipal);r.paidPrincipal+=v;principal+=v;left-=v;}
  result={id:id(s.payments,'R'),loanId:l.id,reference:ref,amount,principal,interest};s.payments.push(result);if(amount===due)l.status='CLOSED';
