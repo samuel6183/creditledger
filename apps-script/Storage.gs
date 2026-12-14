@@ -1,6 +1,6 @@
 // Development-only append-only command journal. Keep deployment owner-only.
 function journalSheet_(){
- const id=PropertiesService.getScriptProperties().getProperty('DATABASE_ID');
+ const id=storageEnvironment_().db;
  if(!id)throw Error('Set DATABASE_ID in Script Properties');
  const s=SpreadsheetApp.openById(id);
  let t=s.getSheetByName('CommandJournal');
