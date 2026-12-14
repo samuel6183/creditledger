@@ -74,10 +74,21 @@ function mpesaView(){
  table(out,['Metric','KES'],Object.entries(r.totals).map(([k,n])=>[k,fmt(n)]));
  table(out,['Month','Inflows','Outflows','Income (unverified)','Loan repayments','Net cash flow'],r.monthly.map(m=>[m.month,fmt(m.inflow),fmt(m.outflow),fmt(m.income),fmt(m.loanRepayments),fmt(m.net)]));
  r.warnings.forEach(w=>out.append(el('p',w,'muted')));msg('Analysis completed; no lending decision made');
+ const snapshot={...v,tsv:area.value,synthetic:true};
+ const panel=el('section'),result=el('div');panel.append(el('h3','Affordability assessment'),el('p','Synthetic only. Select a configured product. At least three full calendar months are required. Additional obligations must exclude amounts already counted in the statement.','muted'));out.append(panel);
+ if(!state.products.length){panel.append(el('p','Configure a loan product first.'));return}
+ form(panel,[field('productId','Loan product','select',{options:opts(state.products,p=>p.name)}),field('expenses','Additional monthly expenses (KES)','number',{min:0,step:'.01',value:0}),field('debt','Additional monthly debt (KES)','number',{min:0,step:'.01',value:0}),field('dti','Debt service limit (%)','number',{min:1,max:100,step:1,value:40}),field('buffer','Income safety buffer (%)','number',{min:0,max:100,step:1,value:20}),field('stress','Income reduction stress (%)','number',{min:0,max:99,step:1,value:20})],'Assess affordability',async q=>{
+ toggle(true);result.replaceChildren();try{
+ const a=await rpc('assessMpesaAffordability',[{synthetic:true,customerId:snapshot.customerId,productId:q.productId,statement:snapshot,policy:{dti:Number(q.dti),buffer:Number(q.buffer),stress:Number(q.stress)},extra:{expenses:cents(q.expenses),debt:cents(q.debt)}}]);
+ result.append(el('h3','Indicative assessment • manual review required'),el('p','Customer '+a.customerId+' | Product '+a.productId+' | '+a.months+' months'));
+ table(result,['Metric','Value'],[['Monthly classified income (unverified)',fmt(a.income)],['Monthly expenses',fmt(a.expense)],['Existing debt repayments',fmt(a.debt)],['Disposable income',fmt(a.disposable)],['Existing debt-service ratio',a.dti===null?'N/A':(a.dti*100).toFixed(1)+'%'],['Base monthly capacity',fmt(a.base)],['Stressed monthly capacity',fmt(a.stress)],['Conservative monthly capacity',fmt(a.monthlyCap)],['Per-instalment limit',fmt(a.periodCap)],['Indicative principal',fmt(a.principal)]]);
+ a.warnings.forEach(w=>result.append(el('p',w,'muted')));msg('Assessment calculated; no approval or disbursement');
+ }catch(e){msg(e.message,true)}finally{toggle(false)}
+ });panel.append(result);
  }catch(e){msg(e.message,true)}finally{toggle(false)}
  });
- const l=el('label','Normalized TSV (synthetic only)'),area=el('textarea');area.rows=9;area.style.cssText='width:100%;font:12px monospace;padding:10px';area.value='receipt\tdate\tpaid_in\twithdrawn\tbalance\tcategory\nA1\t2026-01-01\t100\t0\t200\tincome\nA2\t2026-02-01\t0\t40\t160\texpense';l.append(area);l.style.gridColumn='1 / -1';f.prepend(l);s.append(el('p','Allowed categories: income, expense, loan, transfer, unknown. Use 0 for the unused amount column.','muted'),out);
- f.elements.start.value='2026-01-01';f.elements.end.value='2026-02-28';f.elements.opening.value='100';f.elements.closing.value='160';
+ const l=el('label','Normalized TSV (synthetic only)'),area=el('textarea');area.rows=9;area.style.cssText='width:100%;font:12px monospace;padding:10px';area.value='receipt\tdate\tpaid_in\twithdrawn\tbalance\tcategory\nA1\t2026-01-01\t100\t0\t200\tincome\nA2\t2026-02-01\t0\t40\t160\texpense\nA3\t2026-03-01\t100\t0\t260\tincome';l.append(area);l.style.gridColumn='1 / -1';f.prepend(l);s.append(el('p','Allowed categories: income, expense, loan, transfer, unknown. Use 0 for the unused amount column.','muted'),out);
+ f.elements.start.value='2026-01-01';f.elements.end.value='2026-03-31';f.elements.opening.value='100';f.elements.closing.value='260';
 }
 
 function statement(l){$('view').querySelector('#statement')?.remove();const s=section('Loan statement '+l.id);s.id='statement';s.append(el('p',customer(l.customerId)+' • Contract balance '+fmt(due(l))));table(s,['Period','Principal','Interest','Instalment','Paid','Remaining'],l.schedule.map(r=>[r.period,fmt(r.principalCents),fmt(r.interestCents),fmt(r.totalCents),fmt(r.paidPrincipal+r.paidInterest),fmt(r.totalCents-r.paidPrincipal-r.paidInterest)]));s.scrollIntoView({behavior:'smooth'})}
