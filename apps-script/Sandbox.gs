@@ -18,6 +18,7 @@ function sandboxAction(state,action,input){
  get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
  let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
  result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING'};s.applications.push(result);break;}
+ case 'assessment':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||a.customerId!==input.customerId||a.productId!==input.productId||a.principal!==input.requested)throw Error('Assessment application mismatch');a.assessmentHistory=(a.assessmentHistory||[]).concat([input]);a.assessment=input;result={id:a.id};break;}
  case 'approve':{const a=get(s.applications,input.id);if(a.status!=='PENDING')throw Error('Not pending');a.status='APPROVED';result=a;break;}
  case 'disburse':{const a=get(s.applications,input.id);if(a.status!=='APPROVED')throw Error('Not approved');const p=get(s.products,a.productId);
  const schedule=quoteLoan(a.principal,p.rate,p.periods,p.frequency,p.method).map(r=>({...r,paidPrincipal:0,paidInterest:0}));
