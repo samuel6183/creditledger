@@ -44,8 +44,8 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(action==='voidTestApplication'&&!actor.owner)throw Error('Owner only');
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
  if(action==='followUp'){if(!actor.owner)throw Error('Owner only');if(input.recordedDay!==collectionDay_(new Date().toISOString()))throw Error('Refresh collections before recording contact');}
- if(action==='applicationParties'&&!actor.owner)throw Error('Owner only');
- if(action==='customerProfile'&&!actor.owner)throw Error('Owner only');
+ if(action==='applicationParties')requirePermission_(actor,'applications.write');
+ if(action==='customerProfile')requirePermission_(actor,'customers.write');
  if(action==='apply')registrationGate_(state,input.customerId);
  input=feePolicyInput_(action,input);
  if(action==='assignApproval')input=assignmentInput_(actor,state,rows,input);
