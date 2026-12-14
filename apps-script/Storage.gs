@@ -43,7 +43,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  }
  if(['capital','expense'].includes(action)&&!actor.owner)throw Error('Owner only');
  if(action==='fee'&&(state.financeEntries||[]).some(x=>x.reference.toUpperCase()===String(input.reference||'').trim().toUpperCase()))throw Error('Duplicate financial reference');
- if(action==='reverseRepayment'&&!actor.owner)throw Error('Owner only');
+ if(['earlySettlement','reverseRepayment'].includes(action)&&!actor.owner)throw Error('Owner only');
  if(action==='voidTestApplication'&&!actor.owner)throw Error('Owner only');
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
  if(action==='followUp'){if(!actor.owner)throw Error('Owner only');if(input.recordedDay!==collectionDay_(new Date().toISOString()))throw Error('Refresh collections before recording contact');}
