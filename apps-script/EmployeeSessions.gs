@@ -3,7 +3,7 @@
 const EMPLOYEE_SESSION_MS=9*60*60*1000;
 let employeeActorContext_=null;
 function employeeSessionPolicy_(record,now,owner,users,enabled){
- if(!enabled||!record||!Number.isFinite(record.expires)||record.expires<=now||record.expires-record.issued!==EMPLOYEE_SESSION_MS)throw Error('Employee session expired or disabled');
+ if(!enabled||!record||!Number.isFinite(record.issued)||record.issued>now||!Number.isFinite(record.expires)||record.expires<=now||record.expires-record.issued!==EMPLOYEE_SESSION_MS)throw Error('Employee session expired or disabled');
  const u=users[record.email];if(!u||u.active!==true||u.oauthSubject!==record.sub)throw Error('Employee access revoked');
  return resolveAccess_(record.email,owner,users,true);
 }
@@ -21,7 +21,7 @@ function issueEmployeeSession_(info){
 function employeeSessionActor_(email,token){
  if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token)||typeof email!=='string')throw Error('Employee login required');
  const p=PropertiesService.getScriptProperties(),owner=normalizeEmail_(p.getProperty('SECURITY_OWNER_EMAIL'));email=normalizeEmail_(email);
- if(normalizeEmail_(Session.getEffectiveUser().getEmail())!==owner)throw Error('Execution identity mismatch');
+ if(!owner||storageEnvironment_().mode!=='TEST'||normalizeEmail_(Session.getEffectiveUser().getEmail())!==owner)throw Error('Execution identity mismatch');
  const r=JSON.parse(p.getProperty('EMPLOYEE_SESSION:'+email)||'null');
  if(!r||r.hash!==oauthDigest_(token)||r.email!==email)throw Error('Employee session invalid');
  return employeeSessionPolicy_(r,Date.now(),owner,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),p.getProperty('EMPLOYEE_ACCESS_ENABLED')==='true');
@@ -34,12 +34,12 @@ function employeeRpc(email,token,name,args){
  const routes={loadWorkspace:[loadWorkspace,'applications.read'],loadSandboxState:[loadSandboxState,'applications.read'],saveSandboxAction:[saveSandboxAction,null],getApprovalCandidates:[getApprovalCandidates,'applications.write'],analyzeMpesaStatement:[analyzeMpesaStatement,'applications.write'],assessMpesaAffordability:[assessMpesaAffordability,'applications.write'],saveApplicationAssessment:[saveApplicationAssessment,'applications.write'],getCreditAppraisal:[getCreditAppraisal,'applications.read'],saveCreditReview:[saveCreditReview,'applications.write'],listDocuments:[listDocuments,'documents.read'],uploadDocument:[uploadDocument,'documents.write'],quoteLoan:[quoteLoan,null]};
  if(!Object.prototype.hasOwnProperty.call(routes,name)||!Array.isArray(args)||args.length>8)throw Error('Employee operation unavailable');
  const [fn,perm]=routes[name];if(perm)requirePermission_(a,perm);
- employeeActorContext_=a;try{return fn(...args)}finally{employeeActorContext_=null}
+ employeeActorContext_={email,token};try{return fn(...args)}finally{employeeActorContext_=null}
 }
 function enableEmployeeTesting(){
- requireOwner_();oauthConfig_();const p=PropertiesService.getScriptProperties();p.setProperty('EMPLOYEE_ACCESS_ENABLED','true');console.log('EMPLOYEE TESTING ENABLED — fictional records only');
+ requireOwner_();oauthConfig_();if(storageEnvironment_().mode!=='TEST')throw Error('Employee testing restricted to TEST');const lock=LockService.getScriptLock();lock.waitLock(10000);try{const p=PropertiesService.getScriptProperties();p.setProperty('EMPLOYEE_ACCESS_ENABLED','true');}finally{lock.releaseLock();}console.log('EMPLOYEE TESTING ENABLED — fictional records only');
 }
-function disableEmployeeTesting(){requireOwner_();const p=PropertiesService.getScriptProperties();p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');for(const k of p.getKeys())if(k.startsWith('EMPLOYEE_SESSION:'))p.deleteProperty(k);}
+function disableEmployeeTesting(){requireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);try{const p=PropertiesService.getScriptProperties();p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');for(const k of p.getKeys())if(k.startsWith('EMPLOYEE_SESSION:'))p.deleteProperty(k);}finally{lock.releaseLock();}}
 function testEmployeeSessions(){
  let n=0;const check=v=>{if(!v)throw Error('Session check '+(n+1));n++},deny=f=>{let b=false;try{f()}catch(e){b=true}check(b)};
  const email='officer@gmail.com',owner='owner@gmail.com',users={[email]:{active:true,oauthSubject:'sub',role:'Loan officer',permissions:ACCESS_ROLES['Loan officer'],limitCents:100000}},r={email,sub:'sub',issued:1000,expires:1000+EMPLOYEE_SESSION_MS};
