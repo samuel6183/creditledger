@@ -11,7 +11,8 @@ const can=p=>profile&&profile.permissions.includes(p);
 const pages=['Overview','To Do','Account workspace','Customers','Documents','M-Pesa analysis','Products','Applications','Loans','Collections','Assets','Payments','Accounting','Reports','Audit','Loan calculator','User management'];
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 function msg(t,err=false){$('message').textContent=t;$('message').className=err?'error':'ok'}
-function rpc(name,args=[]){return new Promise((ok,bad)=>{if(typeof google==='undefined'||!google.script){bad(Error('Open the deployed Apps Script web app'));return}const run=google.script.run.withSuccessHandler(ok).withFailureHandler(e=>bad(Error(e.message||String(e))));run[name](...args)})}
+const employeeSession=(()=>{try{return JSON.parse(sessionStorage.getItem('creditledgerSession')||'null')}catch(e){return null}})();
+function rpc(name,args=[]){return new Promise((ok,bad)=>{if(typeof google==='undefined'||!google.script){bad(Error('Open the deployed Apps Script web app'));return}const run=google.script.run.withSuccessHandler(ok).withFailureHandler(e=>bad(Error(e.message||String(e))));if(employeeSession)run.employeeRpc(employeeSession.email,employeeSession.token,name,args);else run[name](...args)})}
 function toggle(b){busy=b;document.querySelectorAll('button').forEach(x=>x.disabled=b)}
 async function load(){if(busy)return;toggle(true);const began=performance.now();try{const w=await rpc('loadWorkspace');profile=w.profile;state=w.state;buildNav();$('connection').textContent='Database connected · '+((performance.now()-began)/1000).toFixed(2)+'s';render();msg('Records refreshed (server '+w.serverMs+' ms)');if(pending)pendingPrompt()}catch(e){$('connection').textContent='Connection unavailable';msg(e.message,true)}finally{toggle(false)}}
 function pendingPrompt(){msg('Earlier save not confirmed. Retry the original request or resolve it safely against the journal.',true);if(!profile?.owner)return;const b=el('button','Resolve pending request','secondary');b.onclick=async()=>{if(busy||!pending)return;if(!confirm('Check the journal and cancel the old request only if it has not been saved?'))return;toggle(true);try{const r=await rpc('resolvePendingRequest',[pending.id,pending.action,pending.input]);state=r.state;pending=null;render();msg(r.status==='saved'?'Earlier request was saved; records refreshed.':'Earlier unsaved request cancelled. You may submit corrected details.')}catch(e){msg(e.message,true);pendingPrompt()}finally{toggle(false)}};$('message').append(document.createTextNode(' '),b)}
@@ -149,7 +150,7 @@ function collateralPanel(panel,r,refresh){
  }
 }
 function appraisalButton(a){
- if(!profile.owner)return 'Owner only';
+ if(!can('applications.read'))return 'Not authorized';
  const b=el('button','Appraisal','secondary');b.onclick=async()=>{
  if(busy)return;toggle(true);try{
  const r=await rpc('getCreditAppraisal',[a.id]);
@@ -203,7 +204,7 @@ function assessmentHistoryButton(a){
 }
 function mpesaView(){
  const s=section('M-Pesa statement analysis • fictional data only'),out=el('div');
- if(!profile.owner||!state.customers.length){s.append(el('p','Register a fictional customer first.'));return}
+ if(!can('applications.write')||!state.customers.length){s.append(el('p','Register a fictional customer first.'));return}
  s.append(el('p','Use normalized tab-separated transactions in chronological order. Categories are manually assigned and unverified. No PDF parsing or automatic loan approval.','muted'));
  const f=form(s,[field('customerId','Customer','select',{options:opts(state.customers,c=>c.id+' — '+c.name)}),field('start','Statement start','date'),field('end','Statement end','date'),field('opening','Opening balance (KES)','number',{step:'.01'}),field('closing','Closing balance (KES)','number',{step:'.01'})],'Analyze fictional statement',async v=>{
  toggle(true);out.replaceChildren();try{const r=await rpc('analyzeMpesaStatement',[{...v,tsv:area.value,synthetic:true}]);
@@ -242,7 +243,7 @@ function mpesaView(){
 function statement(l){$('view').querySelector('#statement')?.remove();const s=section('Loan statement '+l.id);s.id='statement';s.append(el('p',customer(l.customerId)+' • Contract balance '+fmt(due(l))));table(s,['Period','Principal','Interest','Instalment','Paid','Remaining'],l.schedule.map(r=>[r.period,fmt(r.principalCents),fmt(r.interestCents),fmt(r.totalCents),fmt(r.paidPrincipal+r.paidInterest),fmt(r.totalCents-r.paidPrincipal-r.paidInterest)]));s.scrollIntoView({behavior:'smooth'})}
 function buildNav(){
  const map={'To Do':'applications.read',Customers:'customers.read',Products:'products.read',Applications:'applications.read',Loans:'loans.read',Assets:'assets.read',Payments:'payments.read',Accounting:'accounting.read',Audit:'audit.read','User management':'users.manage'};
- const visible=pages.filter(p=>p==='Overview'||p==='Loan calculator'||(['Documents','M-Pesa analysis','Collections','Reports','Account workspace'].includes(p)?profile.owner:can(map[p])));
+ const visible=pages.filter(p=>p==='Overview'||p==='Loan calculator'||(p==='Documents'?can('documents.read'):p==='M-Pesa analysis'?can('applications.write'):p==='Account workspace'?can('customers.read'):['Collections','Reports'].includes(p)?profile.owner:can(map[p])));
  if(!visible.includes(page))page='Overview';
  $('nav').replaceChildren();
  visible.forEach(p=>{const b=el('button',p);b.onclick=()=>{page=p;render()};$('nav').append(b)});
@@ -250,7 +251,7 @@ function buildNav(){
 function userManagement(){
  if(!profile.owner)return;
  const s=section('Employee access • owner administration');
- s.append(el('p','Employee sign-in remains disabled. Configure permissions here; live identity testing is required before enabling access.','muted'));
+ s.append(el('p','Configure employee permissions here. Live fictional testing is required before operational use.','muted'));
  const register=section('Registered employees');
  const formBox=el('div');s.append(formBox);
  const f=form(formBox,[field('email','Google account email','email'),field('role','Role','select',{options:Object.keys(profile.roles).map(r=>[r,r])}),field('limit','Approval limit (KES)','number',{min:0,step:'.01',value:0}),field('active','Account status','select',{options:[['true','Active'],['false','Suspended']]})],'Save employee',async v=>{
@@ -264,5 +265,7 @@ function userManagement(){
  async function refreshUsers(){const users=await rpc('listAccessUsers');register.replaceChildren(el('h3','Registered employees'));table(register,['Email','Role','Status','Approval limit','Permissions','Edit'],users.map(u=>{const b=el('button','Edit','secondary');b.onclick=()=>{f.elements.email.value=u.email;f.elements.role.value=u.role;f.elements.limit.value=u.limitCents/100;f.elements.active.value=String(u.active);choosePermissions(u.permissions)};return[u.email,u.role,u.active?'Active':'Suspended',fmt(u.limitCents),u.permissions.join(', '),b]}))}
  refreshUsers().catch(e=>msg(e.message,true));
 }
-$('refresh').onclick=load;load();
+$('refresh').onclick=load;
+if(employeeSession){const b=el('button','Sign out','secondary');b.onclick=()=>{b.disabled=true;const clear=()=>{sessionStorage.removeItem('creditledgerSession');state=null;profile=null;$('view').replaceChildren(el('p','Signed out. Return to the employee login page.'));$('nav').replaceChildren();$('refresh').disabled=true;b.remove()};google.script.run.withSuccessHandler(clear).withFailureHandler(e=>{b.disabled=false;msg('Sign-out not confirmed: '+e.message,true)}).employeeLogout(employeeSession.email,employeeSession.token)};$('refresh').parentNode.append(b)}
+load();
 </script></body></html>
