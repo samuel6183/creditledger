@@ -1,7 +1,7 @@
 // Pure sandbox lifecycle; no external payments or production records.
-function newSandbox(){return {customers:[],products:[],applications:[],loans:[],assets:[],payments:[],ledger:[],audit:[]};}
-function sandboxAction(state,action,input){
- const s=JSON.parse(JSON.stringify(state));
+function newSandbox(){return {customers:[],products:[],applications:[],loans:[],assets:[],payments:[],fees:[],ledger:[],audit:[]};}
+function sandboxAction(state,action,input,internalReplay){
+ const s=internalReplay===true?state:JSON.parse(JSON.stringify(state));
  const get=(rows,id)=>{const x=rows.find(r=>r.id===id);if(!x)throw Error('Record not found: '+id);return x;};
  const id=(rows,p)=>p+(rows.length+1);
  const money=n=>{if(!Number.isSafeInteger(n)||n<=0||n>100000000000)throw Error('Invalid amount');return n;};
@@ -9,7 +9,7 @@ function sandboxAction(state,action,input){
  const post=(ref,lines)=>{if(lines.reduce((a,x)=>a+x.debit-x.credit,0)!==0)throw Error('Unbalanced journal');s.ledger.push({ref,lines});};
  let result;
  switch(action){
- case 'customer': result={id:id(s.customers,'C'),name:name(input.name)};s.customers.push(result);break;
+ case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.feePolicy===1?{feePolicy:1}:{})};s.customers.push(result);break;
  case 'product':
  if(!['microloan','asset'].includes(input.category))throw Error('Invalid category');
  quoteLoan(100000,input.rate,input.periods,input.frequency,input.method);
@@ -17,7 +17,7 @@ function sandboxAction(state,action,input){
  case 'apply':{
  get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
  let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
- result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING'};s.applications.push(result);break;}
+ result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.feePolicy===1?{feePolicy:1}:{})};s.applications.push(result);break;}
  case 'assessment':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||a.customerId!==input.customerId||a.productId!==input.productId||a.principal!==input.requested)throw Error('Assessment application mismatch');a.assessmentHistory=(a.assessmentHistory||[]).concat([input]);a.assessment=input;result={id:a.id};break;}
  case 'creditReview':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||!a.assessment||a.assessment.hash!==input.assessmentHash||a.assessment.created!==input.assessmentCreated)throw Error('Review assessment mismatch');a.creditReviews=(a.creditReviews||[]).concat([input]);result={id:a.id};break;}
  case 'collateral':{const a=get(s.applications,input.applicationId);if(!a.asset)throw Error('Asset application required');a.collateralHistory=(a.collateralHistory||[]).concat([input]);result={id:a.id};break;}
@@ -26,7 +26,9 @@ function sandboxAction(state,action,input){
  const schedule=quoteLoan(a.principal,p.rate,p.periods,p.frequency,p.method).map(r=>({...r,paidPrincipal:0,paidInterest:0}));
  result={id:id(s.loans,'L'),customerId:a.customerId,applicationId:a.id,principal:a.principal,schedule,status:'ACTIVE'};s.loans.push(result);if(a.asset)s.assets.push({id:id(s.assets,'B'),loanId:result.id,...a.asset});a.status='DISBURSED';
  post(result.id,[{account:'Loan principal receivable',debit:a.principal,credit:0},{account:'Cash',debit:0,credit:a.principal}]);break;}
- case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
+ case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
+ case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
+ case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
  const due=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);if(amount>due)throw Error('Overpayment not supported');
  let left=amount,principal=0,interest=0;for(const r of l.schedule){let v=Math.min(left,r.interestCents-r.paidInterest);r.paidInterest+=v;interest+=v;left-=v;v=Math.min(left,r.principalCents-r.paidPrincipal);r.paidPrincipal+=v;principal+=v;left-=v;}
  result={id:id(s.payments,'R'),loanId:l.id,reference:ref,amount,principal,interest};s.payments.push(result);if(amount===due)l.status='CLOSED';
