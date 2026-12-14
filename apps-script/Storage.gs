@@ -41,6 +41,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))))throw Error('Request ID conflict');
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
+ if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
  input=feePolicyInput_(action,input);
  if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
  const makers=action==='approve'?makerMap_(rows):{};
