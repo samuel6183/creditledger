@@ -28,7 +28,7 @@ function collectionSnapshot_(state,rows,asOf){
 function getCollections(){
  const actor=actor_();if(!actor.owner)throw Error('Owner only');requirePermission_(actor,'loans.read');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
- try{const rows=journalRows_(journalSheet_());return collectionSnapshot_(replayJournal_(rows),rows,collectionDay_(new Date().toISOString()));}finally{lock.releaseLock();}
+ try{const rows=journalRows_(journalSheet_());const state=replayJournal_(rows),day=collectionDay_(new Date().toISOString());return {...collectionSnapshot_(state,rows,day),followUps:followUpStatus_(state,day,rows)};}finally{lock.releaseLock();}
 }
 function testCollections(){
  requireOwner_();let n=0;const check=v=>{if(!v)throw Error('Collections check '+(n+1));n++};
