@@ -1,5 +1,5 @@
 // Development only. Upload synthetic documents, never real identity or financial records.
-const DOCUMENT_TYPES=['National ID','Passport','Loan agreement','M-Pesa statement','Bank statement','Valuation report','Logbook','Insurance','Guarantor document','Payslip','Other'];
+const DOCUMENT_TYPES=['National ID','Passport','Loan agreement','M-Pesa statement','Bank statement','Valuation report','Logbook','Insurance','Guarantor document','Guarantor 1 M-Pesa statement','Guarantor 2 M-Pesa statement','Payslip','Other'];
 const DOCUMENT_HEADERS=['document_id','customer_id','loan_id','category','file_name','mime_type','bytes','drive_file_id','uploaded_utc','sha256'];
 function documentContext_(){
  requireOwner_();
@@ -39,10 +39,13 @@ function uploadDocument(input){
  const state=loadSandboxState();
  if(!state.customers.some(c=>c.id===input.customerId))throw Error('Customer not found');
  const loanId=input.loanId||'';
- if(loanId&&!state.loans.some(l=>l.id===loanId&&l.customerId===input.customerId))throw Error('Loan does not belong to customer');
+ const guarantorStatement=GUARANTOR_STATEMENT_TYPES.includes(input.category);
+ if(guarantorStatement){const a=state.applications.find(a=>a.id===loanId&&a.customerId===input.customerId&&a.asset&&a.status==='PENDING'&&a.parties?.length===2);if(!a)throw Error('Select a pending asset application with recorded guarantors');}
+ else if(loanId&&!state.loans.some(l=>l.id===loanId&&l.customerId===input.customerId))throw Error('Loan does not belong to customer');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
  const {root,t}=documentContext_();
+ if(guarantorStatement){const latest=replayJournal_(journalRows_(journalSheet_()));if(!latest.applications.some(a=>a.id===loanId&&a.customerId===input.customerId&&a.asset&&a.status==='PENDING'&&a.parties?.length===2))throw Error('Application no longer available for guarantor upload');}
  const existing=documentRows_(t).find(r=>r[0]===input.id);
  if(existing){if(existing[1]!==input.customerId||existing[2]!==loanId||existing[3]!==input.category||existing[4]!==input.name||existing[9]!==hash)throw Error('Upload ID conflict');return {id:existing[0],duplicate:true};}
  const folders=root.getFoldersByName(input.customerId);
