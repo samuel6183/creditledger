@@ -13,7 +13,7 @@ const TABLES = {
 function setupDevelopment() {
  requireOwner_();
  const p=PropertiesService.getScriptProperties();
- const id=p.getProperty('DATABASE_ID');
+ const id=storageEnvironment_().db;
  if(!id) throw Error('Set DATABASE_ID in Script Properties first');
  const s=SpreadsheetApp.openById(id);
  const lock=LockService.getScriptLock(); lock.waitLock(30000);
