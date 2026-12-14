@@ -9,7 +9,7 @@ function journalSheet_(){
 }
 function replayJournal_(rows){
  let state=newSandbox();const seen=new Set();
- for(const row of rows){const [id,time,action,json]=row;if(!id||seen.has(id))throw Error('Invalid journal request ID');seen.add(id);state=sandboxAction(state,action,JSON.parse(json)).state;}
+ for(const row of rows){const [id,time,action,json]=row;if(!id||seen.has(id))throw Error('Invalid journal request ID');seen.add(id);state=sandboxAction(state,action,JSON.parse(json),true).state;}
  return state;
 }
 function journalRows_(t){
@@ -37,15 +37,17 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
  const existing=rows.find(r=>r[0]===requestId);
  if(existing){
+ if(existing[2]==='cancelRequest')throw Error('Request cancelled; submit a new request');
  if(rActor_(existing)!==actor.email||existing[2]!==action||existing[3]!==JSON.stringify(input))throw Error('Request ID conflict');
- return {duplicate:true,result:null};
+ return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
  if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
- const makers=makerMap_(rows);
+ const makers=action==='approve'?makerMap_(rows):{};
  accessPolicy_(actor,action,input,state,makers);
- const next=journalCommand_(rows,requestId,action,input);
+ const json=JSON.stringify(input);if(!json||json.length>10000)throw Error('Invalid input');
+ const next=sandboxAction(state,action,input);next.json=json;
  t.appendRow([requestId,new Date().toISOString(),action,next.json,actor.email]);SpreadsheetApp.flush();
- return {duplicate:false,result:{id:next.result.id}};
+ return {duplicate:false,result:{id:next.result.id},state:scopedState_(actor,next.state)};
  }finally{lock.releaseLock();}
 }
 function loadSandboxState(){const lock=LockService.getScriptLock();lock.waitLock(30000);
@@ -69,6 +71,6 @@ function testJournal(){
 function rActor_(row){return normalizeEmail_(row[4]);}
 function makerMap_(rows){
  let s=newSandbox();const map=Object.create(null);
- for(const r of rows){const next=sandboxAction(s,r[2],JSON.parse(r[3]));if(r[2]==='apply'&&rActor_(r))map[next.result.id]=rActor_(r);s=next.state;}
+ for(const r of rows){const next=sandboxAction(s,r[2],JSON.parse(r[3]),true);if(r[2]==='apply'&&rActor_(r))map[next.result.id]=rActor_(r);s=next.state;}
  return map;
 }
