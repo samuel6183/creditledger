@@ -1,5 +1,6 @@
 // V2 fees and performance helpers. Synthetic sandbox cash receipts only.
 const FEE_POLICY_V1={registration:50000,processingBps:400};
+function feePolicyInput_(action,input){return ['customer','apply'].includes(action)?{...input,feePolicy:1}:input;}
 function feeDue_(state,kind,id){
  if(kind==='registration'){const c=state.customers.find(x=>x.id===id);if(!c||c.feePolicy!==1)throw Error('No registration fee assessed');return {amount:FEE_POLICY_V1.registration,customerId:c.id};}
  if(kind==='processing'){const a=state.applications.find(x=>x.id===id);if(!a||a.feePolicy!==1)throw Error('No processing fee assessed');return {amount:Math.round(a.principal*FEE_POLICY_V1.processingBps/10000),customerId:a.customerId};}
@@ -23,7 +24,7 @@ function resolvePendingRequest(requestId,action,input){
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{const t=journalSheet_(),rows=journalRows_(t),old=rows.find(r=>r[0]===requestId);
- if(old){if(rActor_(old)!==actor.email)throw Error('Request owner mismatch');if(old[2]!=='cancelRequest'&&(old[2]!==action||old[3]!==JSON.stringify(input)))throw Error('Request ID conflict');return {status:old[2]==='cancelRequest'?'cancelled':'saved',state:workspaceState_(actor,rows)};}
+ if(old){if(rActor_(old)!==actor.email)throw Error('Request owner mismatch');if(old[2]!=='cancelRequest'&&(old[2]!==action||(old[3]!==JSON.stringify(input)&&old[3]!==JSON.stringify(feePolicyInput_(action,input)))))throw Error('Request ID conflict');return {status:old[2]==='cancelRequest'?'cancelled':'saved',state:workspaceState_(actor,rows)};}
  // Reserve the request ID so a delayed original submission cannot commit later.
  t.appendRow([requestId,new Date().toISOString(),'cancelRequest','{}',actor.email]);SpreadsheetApp.flush();
  return {status:'cancelled',state:workspaceState_(actor,rows)};
@@ -38,5 +39,6 @@ function testFeesV2(){
  deny(()=>act('fee',{kind:'registration',targetId:c.id,reference:'DEMO-F2'}));deny(()=>act('fee',{kind:'processing',targetId:a.id,reference:'DEMO-F1'}));
  act('fee',{kind:'processing',targetId:a.id,reference:'DEMO-F2'});check(s.fees.length===2);check(s.ledger.every(j=>j.lines.reduce((v,l)=>v+l.debit-l.credit,0)===0));check(s.applications[0].principal===40000000);check(s.payments.length===0);
  const rows=[['cancel_01','DEMO','cancelRequest','{}','owner']];check(replayJournal_(rows).customers.length===0);deny(()=>journalCommand_(rows,'cancel_01','customer',{name:'Delayed'}));
+ check(feePolicyInput_('customer',{name:'New',feePolicy:0}).feePolicy===1&&feePolicyInput_('apply',{principal:100}).feePolicy===1);
  console.log('V2 FEE AND RECOVERY TESTS PASSED: '+n);return n;
 }
