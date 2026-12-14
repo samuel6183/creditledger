@@ -42,6 +42,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
+ if(action==='apply')registrationGate_(state,input.customerId);
  input=feePolicyInput_(action,input);
  if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
  const makers=action==='approve'?makerMap_(rows):{};
