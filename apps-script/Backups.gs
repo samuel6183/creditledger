@@ -41,16 +41,17 @@ function backupSnapshot_(){
  dest.createFile('manifest.json',JSON.stringify(manifest),MimeType.PLAIN_TEXT);dest.setName('COMPLETE '+env.mode+' '+stamp);
  PropertiesService.getScriptProperties().setProperties({LAST_BACKUP_ID:dest.getId(),LAST_BACKUP_SUCCESS:stamp});return {id:dest.getId(),created:stamp,rows:rows.length,documents:mapping.length};
 }
-function runDailyBackup(){
+function runDailyBackup_(){
  backupOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);const p=PropertiesService.getScriptProperties();
  try{const result=backupSnapshot_();p.deleteProperty('LAST_BACKUP_ERROR');console.log(JSON.stringify(result));return result;}catch(e){p.setProperty('LAST_BACKUP_ERROR',new Date().toISOString()+' '+String(e.message).slice(0,500));throw e;}finally{lock.releaseLock();}
 }
-function runManualBackup(){requireOwner_();return runDailyBackup();}
+function runDailyBackup(){requireOwner_();return runDailyBackup_();}
+function runManualBackup(){requireOwner_();return runDailyBackup_();}
 function installDailyBackup(){
- requireOwner_();backupVault_();for(const t of ScriptApp.getProjectTriggers())if(t.getHandlerFunction()==='runDailyBackup')ScriptApp.deleteTrigger(t);
- ScriptApp.newTrigger('runDailyBackup').timeBased().atHour(23).everyDays(1).inTimezone('Africa/Nairobi').create();console.log('Daily backup installed: approximately 23:00 EAT');
+ requireOwner_();backupVault_();for(const t of ScriptApp.getProjectTriggers())if(['runDailyBackup','runDailyBackup_'].includes(t.getHandlerFunction()))ScriptApp.deleteTrigger(t);
+ ScriptApp.newTrigger('runDailyBackup_').timeBased().atHour(23).everyDays(1).inTimezone('Africa/Nairobi').create();console.log('Daily backup installed: approximately 23:00 EAT');
 }
-function inspectBackupStatus(){requireOwner_();backupVault_();const p=PropertiesService.getScriptProperties(),r={lastSuccess:p.getProperty('LAST_BACKUP_SUCCESS'),lastBackupId:p.getProperty('LAST_BACKUP_ID'),lastError:p.getProperty('LAST_BACKUP_ERROR'),dailyTrigger:ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='runDailyBackup')};console.log(JSON.stringify(r));return r;}
+function inspectBackupStatus(){requireOwner_();backupVault_();const p=PropertiesService.getScriptProperties(),r={lastSuccess:p.getProperty('LAST_BACKUP_SUCCESS'),lastBackupId:p.getProperty('LAST_BACKUP_ID'),lastError:p.getProperty('LAST_BACKUP_ERROR'),dailyTrigger:ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='runDailyBackup_')};console.log(JSON.stringify(r));return r;}
 function verifyBackup_(id){
  const env=storageEnvironment_(),vault=backupVault_(),folder=DriveApp.getFolderById(id);assertPrivateDocumentFolder_(folder);
  const parents=folder.getParents();let inside=false;while(parents.hasNext())if(parents.next().getId()===vault.getId())inside=true;
