@@ -35,7 +35,7 @@ case 'User management':userManagement();break;
 case 'Products':form(section('Configure loan product'),[field('name','Product name'),field('category','Category','select',{options:[['microloan','Microloan'],['asset','Asset financing']]}),field('rate','Annual nominal rate (%)','number',{min:0,max:100,step:'0.01',value:12}),field('periods','Instalments','number',{min:1,max:1200,step:1,value:12}),field('frequency','Frequency','select',{options:[['12','Monthly'],['52','Weekly'],['365','Daily']]}),field('method','Interest method','select',{options:[['flat','Flat'],['reducing','Reducing balance']]})],'Create product',v=>write('product',{...v,rate:Number(v.rate),periods:Number(v.periods),frequency:Number(v.frequency)}));table(section('Product catalogue'),['ID','Name','Category','Rate %','Periods','Frequency','Method'],state.products.map(p=>[p.id,p.name,p.category,p.rate,p.periods,p.frequency,p.method]));break;
 case 'Applications':{const s=section('New loan application');if(state.customers.length&&state.products.length){const f=form(s,[field('customerId','Customer','select',{options:opts(state.customers,c=>c.id+' — '+c.name)}),field('productId','Product','select',{options:opts(state.products,p=>p.name)}),field('principal','Amount financed (KES)','number',{min:.01,step:'.01'}),field('cost','Asset purchase cost (KES)','number',{min:.01,step:'.01',required:false}),field('deposit','Asset deposit (KES)','number',{min:0,step:'.01',required:false}),field('description','Asset description','text',{required:false})],'Submit application',v=>{const p=state.products.find(x=>x.id===v.productId);const x={customerId:v.customerId,productId:v.productId,principal:cents(v.principal)};if(p.category==='asset')Object.assign(x,{cost:cents(v.cost),deposit:cents(v.deposit),description:v.description});write('apply',x)});const update=()=>{const asset=state.products.find(x=>x.id===f.elements.productId.value).category==='asset';['cost','deposit','description'].forEach(k=>{const e=f.elements[k];e.closest('label').hidden=!asset;e.disabled=!asset;e.required=asset})};f.elements.productId.onchange=update;update()}else s.append(el('p','Register a customer and product first.','empty'));table(section('Applications and approvals'),['ID','Customer','Product','Principal','Status','Assessment','History','Appraisal','Action'],state.applications.map(a=>[a.id,customer(a.customerId),state.products.find(p=>p.id===a.productId)?.name,fmt(a.principal),a.status,a.assessment?(a.assessment.fits?'Within capacity':'Above capacity'):'Missing',assessmentHistoryButton(a),appraisalButton(a),a.status==='PENDING'&&a.assessment?.fits?actionButton('Approve','approve',{id:a.id}):a.status==='APPROVED'&&a.assessment?.fits?actionButton('Disburse','disburse',{id:a.id}):'—']));break}
 case 'Loans':table(section('Loan portfolio'),['ID','Customer','Principal','Principal outstanding','Contract outstanding','Status','Statement'],state.loans.map(l=>{const b=el('button','View','secondary');b.onclick=()=>statement(l);return[l.id,customer(l.customerId),fmt(l.principal),fmt(principal(l)),fmt(due(l)),l.status,b]}));break;
-case 'Assets':table(section('Financed assets'),['Asset','Loan','Description','Cost','Deposit'],state.assets.map(a=>[a.id,a.loanId,a.description,fmt(a.cost),fmt(a.deposit)]));break;
+case 'Assets':table(section('Financed assets'),['Asset','Loan','Description','Cost','Deposit','Collateral record'],state.assets.map(a=>{const loan=state.loans.find(l=>l.id===a.loanId),app=loan&&state.applications.find(x=>x.id===loan.applicationId);return [a.id,a.loanId,a.description,fmt(a.cost),fmt(a.deposit),app?appraisalButton(app):'—']}));break;
 case 'Payments':{const s=section('Record fictional repayment'),active=state.loans.filter(l=>l.status==='ACTIVE');if(active.length)form(s,[field('loanId','Active loan','select',{options:opts(active,l=>l.id+' — '+customer(l.customerId))}),field('amount','Amount (KES)','number',{min:.01,step:'.01'}),field('reference','Unique payment reference')],'Record repayment',v=>write('repay',{loanId:v.loanId,amount:cents(v.amount),reference:v.reference}));else s.append(el('p','No active loans available.','empty'));table(section('Payment history'),['Receipt','Loan','Reference','Amount','Principal','Interest'],state.payments.map(p=>[p.id,p.loanId,p.reference,fmt(p.amount),fmt(p.principal),fmt(p.interest)]));break}
 case 'Accounting':{const lines=state.ledger.flatMap(j=>j.lines.map(l=>({...l,ref:j.ref}))),d=sum(lines,l=>l.debit),c=sum(lines,l=>l.credit);const s=section('Journal reconciliation • simplified cash basis');s.append(el('p','Total debit '+fmt(d)+' | Total credit '+fmt(c)+' | Difference '+fmt(d-c)));table(s,['Reference','Account','Debit','Credit'],lines.map(l=>[l.ref,l.account,fmt(l.debit),fmt(l.credit)]));break}
 case 'Audit':table(section('Reconstructed action history'),['Sequence','Action','Record'],state.audit.map((a,i)=>[i+1,a.action,a.reference]));break;
@@ -66,6 +66,29 @@ function documentView(){
 
 let assessmentPending=null;
 let reviewPending=null;
+let collateralPending=null;
+function collateralPanel(panel,r,refresh){
+ const x=r.collateral,percent=v=>v===null?'Not available':(100*v).toFixed(2)+'%';
+ panel.append(el('h3','Collateral register — reported values, not independently verified'));
+ table(panel,['Metric','Value'],[['Asset reference',x.valuation?.assetRef||'Not recorded'],['Market value',x.valuation?fmt(x.valuation.market):'Not recorded'],['Forced sale value',x.valuation?fmt(x.valuation.forced):'Not recorded'],['Original loan-to-market value',percent(x.originalLtv)],['Current exposure-to-market value',percent(x.currentLtv)],['Exposure-to-forced-sale value',percent(x.forcedSaleLtv)],['Valuation age (days)',x.valuationAgeDays??'Not recorded'],['Insurance status',x.insuranceStatus],['Insurance expiry',x.insurance?.expiry||'Not recorded'],['Release record',x.release?'Recorded — no legal release effected':'Not recorded']]);
+ table(panel,['Event','Date recorded','Actor','Reference'],x.history.map(e=>[e.kind,e.created,e.actor,e.reportRef||e.policyRef||e.reference]));
+ if(x.release||!profile.owner)return;
+ const editor=el('div');editor.className='appraisal-no-print';panel.append(editor);
+ const submit=async(kind,v)=>{
+ if(busy)return;const payload={synthetic:true,applicationId:r.application.id,kind,...v};const signature=JSON.stringify(payload);
+ if(collateralPending&&collateralPending.signature!==signature){msg('Previous collateral save unresolved; retry identical input.',true);return}
+ if(!collateralPending)collateralPending={signature,id:crypto.randomUUID?crypto.randomUUID():'collateral-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
+ toggle(true);let saved=false;try{await rpc('saveCollateralEvent',[collateralPending.id,payload]);collateralPending=null;saved=true;msg('Collateral event saved')}catch(e){msg(e.message,true)}finally{toggle(false)}if(saved)refresh.click();
+ };
+ editor.append(el('h3','Record valuation'));
+ form(editor,[field('assetRef','Synthetic vehicle / asset identifier','text',{value:x.valuation?.assetRef||''}),field('date','Valuation date','date'),field('market','Market value (KES)','number',{min:0.01,step:'.01'}),field('forced','Forced sale value (KES)','number',{min:0.01,step:'.01'}),field('reportRef','Valuation report reference','text')],'Save valuation',v=>submit('valuation',{...v,market:cents(v.market),forced:cents(v.forced)}));
+ editor.append(el('h3','Record insurance'));
+ form(editor,[field('insurer','Insurer','text'),field('policyRef','Policy reference','text'),field('start','Coverage start','date'),field('expiry','Coverage expiry','date')],'Save insurance',v=>submit('insurance',v));
+ if(r.application.status==='DISBURSED'){
+ editor.append(el('h3','Record synthetic collateral release'));
+ form(editor,[field('reference','Release reference','text')],'Record release',v=>{if(confirm('Confirm synthetic release record only? The server requires full settlement.'))submit('release',{...v,confirm:true})});
+ }
+}
 function appraisalButton(a){
  if(!profile.owner)return 'Owner only';
  const b=el('button','Appraisal','secondary');b.onclick=async()=>{
@@ -84,6 +107,7 @@ function appraisalButton(a){
  panel.append(el('h3','Other pending or approved applications'));table(panel,['Application','Requested','Status'],r.otherPending.map(x=>[x.id,fmt(x.principal),x.status]));
  panel.append(el('h3','Collateral and asset financing'));
  if(r.asset)table(panel,['Field','Value'],[['Asset description',r.asset.description],['Purchase cost (not verified valuation)',fmt(r.asset.cost)],['Deposit',fmt(r.asset.deposit)]]);else panel.append(el('p','No asset financing details recorded.'));
+ if(r.collateral)collateralPanel(panel,r,b);
  panel.append(el('h3','KYC and document inventory — presence only'));table(panel,['Document ID','Category','Linked loan','Uploaded'],r.documents.map(x=>[x.id,x.category,x.loanId||'Customer-level',x.uploaded]));
  panel.append(el('h3','Recorded application events'));table(panel,['Action','Timestamp','Actor'],r.events.map(x=>[x.action,x.time,x.actor]));
  panel.append(el('h3','Review warnings'));r.warnings.forEach(w=>panel.append(el('p',w)));
