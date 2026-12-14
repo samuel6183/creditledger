@@ -7,9 +7,9 @@ function journalSheet_(){
  if(!t){t=s.insertSheet('CommandJournal');t.appendRow(['request_id','utc_timestamp','action','input_json']);t.setFrozenRows(1);}
  const actorHeader=t.getRange(1,5);const value=actorHeader.getValue();if(value&&value!=='actor_email')throw Error('Actor column conflict');if(!value)actorHeader.setValue('actor_email');return t;
 }
-function replayJournal_(rows){
+function replayJournal_(rows,makers){
  let state=newSandbox();const seen=new Set();
- for(const row of rows){const [id,time,action,json]=row;if(!id||seen.has(id))throw Error('Invalid journal request ID');seen.add(id);state=sandboxAction(state,action,JSON.parse(json),true).state;}
+ for(const row of rows){const [id,time,action,json]=row;if(!id||seen.has(id))throw Error('Invalid journal request ID');seen.add(id);const next=sandboxAction(state,action,JSON.parse(json),true);if(makers&&action==='apply'&&rActor_(row))makers[next.result.id]=rActor_(row);state=next.state;}
  return state;
 }
 function journalRows_(t){
@@ -31,7 +31,7 @@ function requireOwner_(){
 }
 function saveSandboxAction(requestId,action,input){const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
- const actor=actor_(),t=journalSheet_(),rows=journalRows_(t),state=replayJournal_(rows);
+ const actor=actor_(),t=journalSheet_(),rows=journalRows_(t),makers=Object.create(null),state=replayJournal_(rows,action==='approve'?makers:null);
  const perm=Object.prototype.hasOwnProperty.call(ACTION_PERMISSION,action)&&ACTION_PERMISSION[action];
  if(!perm)throw Error('Unknown action');requirePermission_(actor,perm);
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
@@ -62,10 +62,10 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(action==='returnCorrection')input=correctionInput_(actor,state,input);
  if(action==='rejectApplication')input=rejectionInput_(actor,state,rows,input);
  if(action==='approve'||action==='disburse'){assessmentGate_(state,input.id,new Date().toISOString());requireApplicationParties_(state,input.id);}
- const makers=action==='approve'?makerMap_(rows):{};
+
  accessPolicy_(actor,action,input,state,makers);
  const json=JSON.stringify(input);if(!json||json.length>10000)throw Error('Invalid input');
- const next=sandboxAction(state,action,input);next.json=json;
+ const next=sandboxAction(state,action,input,true);next.json=json;
  t.appendRow([requestId,new Date().toISOString(),action,next.json,actor.email]);SpreadsheetApp.flush();
  return {duplicate:false,result:{id:next.result.id},state:scopedState_(actor,next.state)};
  }finally{lock.releaseLock();}
