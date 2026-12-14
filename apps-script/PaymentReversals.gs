@@ -2,6 +2,7 @@
 function reverseRepayment_(s,input){
  const p=s.payments.find(x=>x.id===input.paymentId),l=p&&s.loans.find(x=>x.id===p.loanId);
  if(l?.restructureHistory?.some(x=>x.decision==='approve'))throw Error('Restructured loan reversal requires dedicated workflow');
+ if(p?.kind==='penaltyPayment')throw Error('Penalty correction requires dedicated workflow');
  if(l?.writeOff)throw Error('Written-off loan correction requires dedicated workflow');
  if(l?.settlement)throw Error('Settlement reversal requires dedicated workflow');
  if(!p||!l||p.reversed||!['ACTIVE','CLOSED'].includes(l.status))throw Error('Eligible repayment required');
