@@ -1,6 +1,6 @@
 // Development only. Multi-user access remains disabled until identity is verified.
 const ACCESS_PERMISSIONS=['customers.read','customers.write','products.read','products.write','applications.read','applications.write','loans.approve','loans.disburse','loans.read','payments.read','payments.write','assets.read','accounting.read','audit.read','documents.read','documents.write','users.manage'];
-const ACTION_PERMISSION={customer:'customers.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write'};
+const ACTION_PERMISSION={customer:'customers.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write',fee:'payments.write'};
 const ACCESS_ROLES={
  'Loan officer':['customers.read','customers.write','products.read','applications.read','applications.write','loans.read','documents.read','documents.write'],
  'Credit approver':['customers.read','products.read','applications.read','loans.approve','documents.read'],
@@ -36,7 +36,7 @@ function accessPolicy_(actor,action,input,state,makers){
 }
 function scopedState_(actor,state){
  const can=p=>actor.permissions.includes(p);
- return {customers:can('customers.read')?state.customers:[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
+ return {customers:can('customers.read')?state.customers:[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],fees:can('payments.read')?(state.fees||[]):[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
 }
 function actor_(){
  const p=PropertiesService.getScriptProperties(),owner=p.getProperty('SECURITY_OWNER_EMAIL');
