@@ -43,10 +43,11 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  }
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
  if(action==='followUp'){if(!actor.owner)throw Error('Owner only');if(input.recordedDay!==collectionDay_(new Date().toISOString()))throw Error('Refresh collections before recording contact');}
+ if(action==='applicationParties'&&!actor.owner)throw Error('Owner only');
  if(action==='customerProfile'&&!actor.owner)throw Error('Owner only');
  if(action==='apply')registrationGate_(state,input.customerId);
  input=feePolicyInput_(action,input);
- if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
+ if(action==='approve'||action==='disburse'){assessmentGate_(state,input.id,new Date().toISOString());requireApplicationParties_(state,input.id);}
  const makers=action==='approve'?makerMap_(rows):{};
  accessPolicy_(actor,action,input,state,makers);
  const json=JSON.stringify(input);if(!json||json.length>10000)throw Error('Invalid input');
