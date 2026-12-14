@@ -52,6 +52,6 @@ function doGet(e){
  if(e&&e.parameter&&(e.parameter.code||e.parameter.error))return oauthPage_(true);
  if(e&&e.parameter&&e.parameter.oauth==='test')return oauthPage_(false);
  if(e&&e.parameter&&e.parameter.identity==='test')return identityPage_();
- actor_();
+ if(!(e&&e.parameter&&e.parameter.employee==='1'))actor_();
  return HtmlService.createHtmlOutputFromFile('Index').setTitle('CreditLedger | Development');
 }
