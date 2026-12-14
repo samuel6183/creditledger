@@ -40,6 +40,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(rActor_(existing)!==actor.email||existing[2]!==action||existing[3]!==JSON.stringify(input))throw Error('Request ID conflict');
  return {duplicate:true,result:null};
  }
+ if(action==='approve'||action==='disburse')assessmentGate_(state,input.id,new Date().toISOString());
  const makers=makerMap_(rows);
  accessPolicy_(actor,action,input,state,makers);
  const next=journalCommand_(rows,requestId,action,input);
