@@ -1,6 +1,6 @@
 // Development only. Multi-user access remains disabled until identity is verified.
 const ACCESS_PERMISSIONS=['customers.read','customers.write','products.read','products.write','applications.read','applications.write','loans.approve','loans.disburse','loans.read','payments.read','payments.write','assets.read','accounting.read','audit.read','documents.read','documents.write','users.manage'];
-const ACTION_PERMISSION={customer:'customers.write',customerProfile:'customers.write',applicationParties:'applications.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
+const ACTION_PERMISSION={customer:'customers.write',customerProfile:'customers.write',applicationParties:'applications.write',assignApproval:'applications.write',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
 const ACCESS_ROLES={
  'Loan officer':['customers.read','customers.write','products.read','applications.read','applications.write','loans.read','documents.read','documents.write'],
  'Credit approver':['customers.read','products.read','applications.read','loans.approve','documents.read'],
@@ -30,6 +30,7 @@ function accessPolicy_(actor,action,input,state,makers){
  if(action==='approve'){
  if(!makers[a.id])throw Error('Legacy application lacks verified maker; cannot approve');
  if(makers[a.id]===actor.email)throw Error('Maker cannot approve own application');
+ if(a.routingPolicy||a.assignment)approverGate_(actor,a);
  if(a.principal>actor.limitCents)throw Error('Approval limit exceeded');
  }
  }
