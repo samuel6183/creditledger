@@ -21,7 +21,7 @@ function assessmentGate_(state,applicationId,now){
  return r;
 }
 function saveApplicationAssessment(requestId,input){
- requireOwner_();const actor=actor_();if(!actor.owner||!input||input.synthetic!==true)throw Error('Owner-only synthetic assessment');
+ const actor=actor_();requirePermission_(actor,'applications.write');if(!input||input.synthetic!==true)throw Error('Owner-only synthetic assessment');
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
  if(!input.statement||typeof input.statement.tsv!=='string'||input.statement.tsv.length>1000000)throw Error('Invalid statement');
  const canonical=JSON.stringify([input.applicationId,input.customerId,input.statement.start,input.statement.end,input.statement.opening,input.statement.closing,input.statement.tsv,input.extra.expenses,input.extra.debt]);
