@@ -1,6 +1,6 @@
 // V2 fees and performance helpers. Synthetic sandbox cash receipts only.
 const FEE_POLICY_V1={registration:50000,processingBps:400};
-function feePolicyInput_(action,input){return ['customer','apply'].includes(action)?{...input,feePolicy:1}:input;}
+function feePolicyInput_(action,input){return ['customer','apply'].includes(action)?{...input,feePolicy:1}:action==='disburse'?{...input,deductProcessing:1}:input;}
 function feeDue_(state,kind,id){
  if(kind==='registration'){const c=state.customers.find(x=>x.id===id);if(!c||c.feePolicy!==1)throw Error('No registration fee assessed');return {amount:FEE_POLICY_V1.registration,customerId:c.id};}
  if(kind==='processing'){const a=state.applications.find(x=>x.id===id);if(!a||a.feePolicy!==1)throw Error('No processing fee assessed');return {amount:Math.round(a.principal*FEE_POLICY_V1.processingBps/10000),customerId:a.customerId};}
@@ -13,6 +13,10 @@ function feeReceipt_(state,input){
  if(typeof input.reference!=='string'||! /^[A-Za-z0-9][A-Za-z0-9 _-]{0,99}$/.test(input.reference))throw Error('Invalid receipt reference');
  if((state.fees||[]).some(x=>x.reference===input.reference)||state.payments.some(x=>x.reference===input.reference))throw Error('Duplicate receipt reference');
  return {id:'F'+((state.fees||[]).length+1),kind:input.kind,targetId:input.targetId,customerId:due.customerId,amount:due.amount,reference:input.reference};
+}
+function processingDeduction_(state,a){
+ if(a.feePolicy!==1||(state.fees||[]).some(f=>f.kind==='processing'&&f.targetId===a.id))return 0;
+ return feeDue_(state,'processing',a.id).amount;
 }
 function workspaceState_(actor,rows){return scopedState_(actor,replayJournal_(rows));}
 function loadWorkspace(){
@@ -41,4 +45,15 @@ function testFeesV2(){
  const rows=[['cancel_01','DEMO','cancelRequest','{}','owner']];check(replayJournal_(rows).customers.length===0);deny(()=>journalCommand_(rows,'cancel_01','customer',{name:'Delayed'}));
  check(feePolicyInput_('customer',{name:'New',feePolicy:0}).feePolicy===1&&feePolicyInput_('apply',{principal:100}).feePolicy===1);
  console.log('V2 FEE AND RECOVERY TESTS PASSED: '+n);return n;
+}
+
+function testDeductedFees(){
+ requireOwner_();let s=newSandbox(),n=0;const act=(a,i)=>{const r=sandboxAction(s,a,i);s=r.state;return r.result},check=v=>{if(!v)throw Error('Deduction check '+(n+1));n++};
+ const c=act('customer',{name:'Synthetic',feePolicy:1}),p=act('product',{name:'Demo',category:'microloan',rate:12,periods:12,frequency:12,method:'flat'}),a=act('apply',{customerId:c.id,productId:p.id,principal:40000000,feePolicy:1});
+ act('approve',{id:a.id});const l=act('disburse',{id:a.id,deductProcessing:1});
+ check(l.principal===40000000);check(l.netDisbursement===38400000);check(l.processingFee===1600000);check(s.fees.length===1&&s.fees[0].amount===1600000);check(s.ledger[0].lines.reduce((v,x)=>v+x.debit-x.credit,0)===0);check(l.schedule.reduce((v,x)=>v+x.principalCents,0)===40000000);
+ const b=act('apply',{customerId:c.id,productId:p.id,principal:100000,feePolicy:1});act('fee',{kind:'processing',targetId:b.id,reference:'OLD-FEE'});act('approve',{id:b.id});check(act('disburse',{id:b.id,deductProcessing:1}).netDisbursement===100000);
+ const old=act('apply',{customerId:c.id,productId:p.id,principal:100000,feePolicy:1});act('approve',{id:old.id});check(act('disburse',{id:old.id}).netDisbursement===undefined);
+ act('fee',{kind:'registration',targetId:c.id,reference:'REG-DEMO'});let denied=false;try{act('fee',{kind:'registration',targetId:c.id,reference:'REG-AGAIN'})}catch(e){denied=true}check(denied);
+ console.log('DEDUCTED FEE TESTS PASSED: '+n);return n;
 }
