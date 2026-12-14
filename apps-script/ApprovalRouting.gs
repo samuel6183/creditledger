@@ -75,3 +75,27 @@ function testApprovalCorrections(){
  s=sandboxAction(s,'assignApproval',assignment).state;b=s.applications[0];check(!b.correction&&b.correctionHistory.length===1);check(approvalQueue_(s,approver).length===1);approverGate_({email:approver},b);check(true);
  check(s.ledger.length===0);console.log('APPROVAL CORRECTION TESTS PASSED: '+n);return n;
 }
+
+function rejectionRecord_(state,input){
+ const a=state.applications.find(x=>x.id===input.applicationId);
+ if(!a||a.status!=='PENDING'||!a.assignment||a.correction)throw Error('Assigned pending application required');
+ if(input.actor!==a.assignment.approver||input.actor===a.assignment.sender||input.assignmentCreated!==a.assignment.created)throw Error('Only the assigned independent approver can reject');
+ approverGate_({email:input.actor},a);
+ const reason=typeof input.reason==='string'?input.reason.trim():'';
+ if(reason.length<5||reason.length>1000)throw Error('Rejection reason must be 5–1000 characters');
+ return {reason,approver:input.actor,appraiser:a.assignment.sender,created:input.created,assignmentCreated:input.assignmentCreated};
+}
+function rejectionInput_(actor,state,rows,input){
+ const maker=makerMap_(rows)[input.applicationId],a=state.applications.find(x=>x.id===input.applicationId);
+ if(!maker||maker===actor.email||!a||a.principal>actor.limitCents)throw Error('Independent decision within approval limit required');
+ const v={applicationId:input.applicationId,assignmentCreated:input.assignmentCreated,reason:String(input.reason||'').trim(),actor:actor.email,created:new Date().toISOString()};
+ rejectionRecord_(state,v);return v;
+}
+function testLoanRejection(){
+ requireOwner_();let n=0;const check=v=>{if(!v)throw Error('Rejection check '+(n+1));n++},deny=f=>{let bad=false;try{f()}catch(e){bad=true}check(bad)};
+ const a={id:'A1',status:'PENDING',principal:100000,assessment:{fits:true,hash:'H',created:'D'},assignment:{sender:'appraiser@example.invalid',approver:'approver@example.invalid',created:'T',assessmentHash:'H',assessmentCreated:'D'}},s={...newSandbox(),applications:[a]},v={applicationId:a.id,actor:a.assignment.approver,assignmentCreated:'T',reason:'Insufficient verified evidence',created:'R'};
+ deny(()=>rejectionRecord_(s,{...v,actor:a.assignment.sender}));deny(()=>rejectionRecord_(s,{...v,reason:''}));deny(()=>rejectionRecord_(s,{...v,assignmentCreated:'OLD'}));
+ const next=sandboxAction(s,'rejectApplication',v).state,b=next.applications[0];check(b.status==='REJECTED');check(b.rejection.reason===v.reason&&b.rejection.appraiser===a.assignment.sender);check(approvalQueue_(next,v.actor).length===0);check(next.ledger.length===0&&next.loans.length===0);check(next.audit[0].action==='rejectApplication');
+ deny(()=>sandboxAction(next,'approve',{id:a.id}));deny(()=>sandboxAction(next,'disburse',{id:a.id}));deny(()=>sandboxAction(next,'rejectApplication',v));deny(()=>approvalAssignment_(next,{}));check(s.applications[0].status==='PENDING');
+ console.log('LOAN REJECTION TESTS PASSED: '+n);return n;
+}
