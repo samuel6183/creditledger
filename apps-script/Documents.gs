@@ -3,7 +3,7 @@ const DOCUMENT_TYPES=['National ID','Passport','Loan agreement','M-Pesa statemen
 const DOCUMENT_HEADERS=['document_id','customer_id','loan_id','category','file_name','mime_type','bytes','drive_file_id','uploaded_utc','sha256'];
 function documentContext_(){
  actor_();
- const p=PropertiesService.getScriptProperties(),rootId=p.getProperty('DOCUMENTS_FOLDER_ID'),dbId=p.getProperty('DATABASE_ID');
+ const p=PropertiesService.getScriptProperties(),env=storageEnvironment_(),rootId=env.folder,dbId=env.db;
  if(!rootId||!dbId)throw Error('Set DOCUMENTS_FOLDER_ID and DATABASE_ID in Script Properties');
  const root=DriveApp.getFolderById(rootId);
  assertPrivateDocumentFolder_(root);
