@@ -11,7 +11,7 @@ function creditReviewRecord_(state,input,actor,now){
  return {version:'1.0.0',applicationId:a.id,assessmentHash:a.assessment.hash,assessmentCreated:a.assessment.created,actor,created:now,checks,recommendation:input.recommendation,notes:input.notes.trim()};
 }
 function saveCreditReview(requestId,input){
- requireOwner_();const actor=actor_();if(!actor.owner||!input||input.synthetic!==true)throw Error('Owner-only synthetic review');
+ const actor=actor_();requirePermission_(actor,'applications.write');if(!input||input.synthetic!==true)throw Error('Owner-only synthetic review');
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{const t=journalSheet_(),rows=journalRows_(t),state=replayJournal_(rows);
