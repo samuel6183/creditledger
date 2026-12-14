@@ -25,7 +25,11 @@ function sandboxAction(state,action,input,internalReplay){
  case 'disburse':{const a=get(s.applications,input.id);if(a.status!=='APPROVED')throw Error('Not approved');const p=get(s.products,a.productId);
  const schedule=quoteLoan(a.principal,p.rate,p.periods,p.frequency,p.method).map(r=>({...r,paidPrincipal:0,paidInterest:0}));
  result={id:id(s.loans,'L'),customerId:a.customerId,applicationId:a.id,principal:a.principal,schedule,status:'ACTIVE'};s.loans.push(result);if(a.asset)s.assets.push({id:id(s.assets,'B'),loanId:result.id,...a.asset});a.status='DISBURSED';
- post(result.id,[{account:'Loan principal receivable',debit:a.principal,credit:0},{account:'Cash',debit:0,credit:a.principal}]);break;}
+ const deduction=input.deductProcessing===1?processingDeduction_(s,a):0;
+ if(input.deductProcessing===1){result.processingFee=deduction;result.netDisbursement=a.principal-deduction;}
+ const lines=[{account:'Loan principal receivable',debit:a.principal,credit:0},{account:'Cash',debit:0,credit:a.principal-deduction}];
+ if(deduction){const ref='AUTO-PROCESSING:'+a.id;const f={id:'F'+(s.fees.length+1),kind:'processing',targetId:a.id,customerId:a.customerId,amount:deduction,reference:ref,method:'deducted',loanId:result.id};s.fees.push(f);lines.push({account:'Processing fee income (sandbox cash basis)',debit:0,credit:deduction});}
+ post(result.id,lines);break;}
  case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
  case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
  case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
