@@ -10,7 +10,8 @@ function financialReport_(state){
  const interest=-net('Interest income (sandbox cash basis)'),registration=-net('Registration fee income (sandbox cash basis)'),processing=-net('Processing fee income (sandbox cash basis)');
  const principal=net('Loan principal receivable'),portfolio=state.loans.reduce((v,l)=>v+l.schedule.reduce((n,r)=>n+r.principalCents-r.paidPrincipal,0),0);
  const income=interest+registration+processing,known=['Cash','Loan principal receivable','Interest income (sandbox cash basis)','Registration fee income (sandbox cash basis)','Processing fee income (sandbox cash basis)'];
- return {trial,cashbook,debit,credit,unbalanced,cash,principal,portfolio,principalDifference:principal-portfolio,interest,registration,processing,income,netAssets:cash+principal,unknownAccounts:trial.filter(x=>!known.includes(x.account)).map(x=>x.account),feeDifference:registration+processing-(state.fees||[]).reduce((v,f)=>v+f.amount,0)};
+ const capital=-net('Owner capital'),expenseBreakdown=trial.filter(x=>EXPENSE_CATEGORIES.some(c=>x.account==='Operating expense: '+c)).map(x=>({category:x.account.slice(19),amount:x.debit-x.credit})),expenses=expenseBreakdown.reduce((v,x)=>v+x.amount,0),profit=income-expenses;known.push('Owner capital',...EXPENSE_CATEGORIES.map(c=>'Operating expense: '+c));
+ return {capital,expenses,profit,expenseBreakdown,equityDifference:cash+principal-capital-profit,financeEntries:state.financeEntries||[],trial,cashbook,debit,credit,unbalanced,cash,principal,portfolio,principalDifference:principal-portfolio,interest,registration,processing,income,netAssets:cash+principal,unknownAccounts:trial.filter(x=>!known.includes(x.account)).map(x=>x.account),feeDifference:registration+processing-(state.fees||[]).reduce((v,f)=>v+f.amount,0)};
 }
 function getFinancialReport(){
  const actor=actor_();requirePermission_(actor,'accounting.read');if(!actor.owner)throw Error('Owner only');
