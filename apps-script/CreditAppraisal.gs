@@ -17,7 +17,7 @@ function creditAppraisal_(state,applicationId,now,documents,events){
  if(otherPending.length)warnings.push('Other pending or approved applications exist');
  if(total)warnings.push('Outstanding internal loan exposure exists');
  if(assessment)warnings.push(...assessment.result.warnings);
- return {version:'1.0.0',generated:now,customer:{id:c.id,name:c.name},application:{id:a.id,status:a.status,principal:a.principal},product:{id:p.id,name:p.name,category:p.category,rate:p.rate,method:p.method,periods:p.periods,frequency:p.frequency},quotation:{interest:schedule.reduce((s,r)=>s+r.interestCents,0),total:schedule.reduce((s,r)=>s+r.totalCents,0),maxInstallment:Math.max(...schedule.map(r=>r.totalCents))},assessment,gate,exposure,totalOutstanding:total,otherPending,asset:a.asset||null,documents:docs,events:events.filter(e=>e.reference===a.id),warnings:[...new Set(warnings)],recommendation:'Independent manual review required; no automated recommendation or approval'};
+ return {version:'1.0.0',generated:now,customer:{id:c.id,name:c.name},application:{id:a.id,status:a.status,principal:a.principal},product:{id:p.id,name:p.name,category:p.category,rate:p.rate,method:p.method,periods:p.periods,frequency:p.frequency},quotation:{interest:schedule.reduce((s,r)=>s+r.interestCents,0),total:schedule.reduce((s,r)=>s+r.totalCents,0),maxInstallment:Math.max(...schedule.map(r=>r.totalCents))},assessment,creditReviews:a.creditReviews||[],gate,exposure,totalOutstanding:total,otherPending,asset:a.asset||null,documents:docs,events:events.filter(e=>e.reference===a.id),warnings:[...new Set(warnings)],recommendation:'Independent manual review required; no automated recommendation or approval'};
 }
 function getCreditAppraisal(applicationId){
  requireOwner_();if(!actor_().owner)throw Error('Owner only');
@@ -29,7 +29,7 @@ function getCreditAppraisal(applicationId){
  const db=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('DATABASE_ID')),t=db.getSheetByName('Documents');
  let docs=[];if(t){if(JSON.stringify(t.getRange(1,1,1,10).getValues()[0])!==JSON.stringify(DOCUMENT_HEADERS))throw Error('Documents schema mismatch');docs=documentRows_(t).filter(r=>r[1]===a.customerId).map(r=>({id:r[0],customerId:r[1],loanId:r[2],category:r[3],uploaded:String(r[8])}));}
  let replay=newSandbox(),events=[];
- for(const row of rows){const next=sandboxAction(replay,row[2],JSON.parse(row[3]));if(['apply','assessment','approve','disburse'].includes(row[2])){const reference=row[2]==='disburse'?next.result.applicationId:next.result.id;events.push({reference,action:row[2],time:String(row[1]),actor:rActor_(row)||'Unrecorded'});}replay=next.state;}
+ for(const row of rows){const next=sandboxAction(replay,row[2],JSON.parse(row[3]));if(['apply','assessment','creditReview','approve','disburse'].includes(row[2])){const reference=row[2]==='disburse'?next.result.applicationId:next.result.id;events.push({reference,action:row[2],time:String(row[1]),actor:rActor_(row)||'Unrecorded'});}replay=next.state;}
  return creditAppraisal_(state,applicationId,new Date().toISOString(),docs,events);
  }finally{lock.releaseLock();}
 }
