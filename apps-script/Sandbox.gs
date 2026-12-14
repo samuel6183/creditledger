@@ -18,7 +18,8 @@ function sandboxAction(state,action,input,internalReplay){
  case 'apply':{
  get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
  let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
- result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.feePolicy===1?{feePolicy:1}:{})};s.applications.push(result);break;}
+ result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.partyPolicy===1?{partyPolicy:1}:{}),...(input.feePolicy===1?{feePolicy:1}:{})};s.applications.push(result);break;}
+ case 'applicationParties':{const a=get(s.applications,input.applicationId);a.parties=applicationParties_(s,input);result={id:a.id};break;}
  case 'assessment':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||a.customerId!==input.customerId||a.productId!==input.productId||a.principal!==input.requested)throw Error('Assessment application mismatch');a.assessmentHistory=(a.assessmentHistory||[]).concat([input]);a.assessment=input;result={id:a.id};break;}
  case 'creditReview':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||!a.assessment||a.assessment.hash!==input.assessmentHash||a.assessment.created!==input.assessmentCreated)throw Error('Review assessment mismatch');a.creditReviews=(a.creditReviews||[]).concat([input]);result={id:a.id};break;}
  case 'collateral':{const a=get(s.applications,input.applicationId);if(!a.asset)throw Error('Asset application required');a.collateralHistory=(a.collateralHistory||[]).concat([input]);result={id:a.id};break;}
