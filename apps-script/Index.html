@@ -25,8 +25,8 @@ function actionButton(label,action,input){const b=el('button',label,'secondary')
 const cents=v=>Math.round(Number(v)*100);
 const opts=(rows,desc)=>rows.map(x=>[x.id,desc(x)]);
 const customer=id=>state.customers.find(x=>x.id===id)?.name||id;
-const due=l=>sum(l.schedule,r=>r.totalCents-r.paidPrincipal-r.paidInterest);
-const principal=l=>sum(l.schedule,r=>r.principalCents-r.paidPrincipal);
+const due=l=>l.writeOff?0:sum(l.schedule,r=>r.totalCents-r.paidPrincipal-r.paidInterest);
+const principal=l=>l.writeOff?0:sum(l.schedule,r=>r.principalCents-r.paidPrincipal);
 function feeStatus(kind,x){if(x.feePolicy!==1)return 'Legacy — not assessed';const f=(state.fees||[]).find(y=>y.kind===kind&&y.targetId===x.id);return f?(f.method==='deducted'?'Deducted ':'Paid ')+fmt(f.amount):kind==='processing'?(x.status==='DISBURSED'?'Historical — not collected':'At disbursement '+fmt(Math.round(x.principal*0.04))):'Due '+fmt(50000)}
 function feeButton(kind,x){if(kind==='processing')return 'Automatic';if(x.feePolicy!==1||!can('payments.write')||(state.fees||[]).some(y=>y.kind===kind&&y.targetId===x.id))return '—';const b=el('button','Record fee receipt','secondary');b.onclick=()=>{if(busy)return;const ref=prompt('Enter unique fictional payment receipt reference for '+feeStatus(kind,x));if(ref&&confirm('Confirm this fee was received separately? No money is transferred.'))write('fee',{kind,targetId:x.id,reference:ref.trim()})};return b}
 async function collectionsView(){
