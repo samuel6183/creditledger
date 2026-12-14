@@ -1,6 +1,7 @@
 // Sandbox repayment corrections. Latest unreversed receipt only, preserving allocation order.
 function reverseRepayment_(s,input){
  const p=s.payments.find(x=>x.id===input.paymentId),l=p&&s.loans.find(x=>x.id===p.loanId);
+ if(l?.restructureHistory?.some(x=>x.decision==='approve'))throw Error('Restructured loan reversal requires dedicated workflow');
  if(l?.settlement)throw Error('Settlement reversal requires dedicated workflow');
  if(!p||!l||p.reversed||!['ACTIVE','CLOSED'].includes(l.status))throw Error('Eligible repayment required');
  if(s.payments.filter(x=>x.loanId===l.id&&!x.reversed).slice(-1)[0]!==p)throw Error('Reverse later receipts first');
