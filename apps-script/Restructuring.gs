@@ -12,16 +12,18 @@ function restructureRequest_(s,input){
 }
 function restructureDecision_(s,input){
  const l=s.loans.find(x=>x.id===input.loanId),r=l?.restructurePending;
- if(!l||l.status!=='ACTIVE'||!r||input.actor===r.actor||!input.actor||input.requestCreated!==r.created)throw Error('Independent decision on current request required');
+ if(!l||!r||input.actor===r.actor||!input.actor||input.requestCreated!==r.created)throw Error('Independent decision on current request required');
  if(!['approve','reject'].includes(input.decision)||typeof input.reason!=='string'||input.reason.trim().length<5||input.reason.length>500)throw Error('Decision and reason required');
+ const originalSchedule=JSON.parse(JSON.stringify(l.schedule));
  if(input.decision==='approve'){
+ if(l.status!=='ACTIVE')throw Error('Active loan required');
  const principal=l.schedule.reduce((v,x)=>v+x.principalCents-x.paidPrincipal,0),interest=l.schedule.reduce((v,x)=>v+x.interestCents-x.paidInterest,0);
  if(principal!==r.principal||interest!==r.interest||s.payments.filter(p=>p.loanId===l.id).length!==r.paymentCount)throw Error('Balances changed; reject and submit new request');
  if(typeof input.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.day)||!Number.isFinite(Date.parse(input.day)))throw Error('Invalid effective date');
  const t=r.terms;l.schedule=quoteLoan(principal,t.rate,t.periods,t.frequency,t.method).map(x=>({...x,paidPrincipal:0,paidInterest:0}));
  l.restructureStart=input.day;l.restructureFrequency=t.frequency;
  }
- l.restructureHistory=(l.restructureHistory||[]).concat([{request:r,decision:input.decision,actor:input.actor,reason:input.reason.trim(),day:input.day,...(input.decision==='approve'?{originalSchedule:input.originalSchedule}: {})}]);delete l.restructurePending;return {id:l.id};
+ l.restructureHistory=(l.restructureHistory||[]).concat([{request:r,decision:input.decision,actor:input.actor,reason:input.reason.trim(),day:input.day,...(input.decision==='approve'?{originalSchedule}: {})}]);delete l.restructurePending;return {id:l.id};
 }
 function testRestructuring(){
  let s=newSandbox(),n=0;const act=(a,i)=>{const x=sandboxAction(s,a,i);s=x.state;return x.result},check=v=>{if(!v)throw Error('Restructure check '+(n+1));n++},deny=f=>{let b=false;try{f()}catch(e){b=true}check(b)};
