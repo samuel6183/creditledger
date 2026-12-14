@@ -7,12 +7,14 @@ function documentContext_(){
  if(!rootId||!dbId)throw Error('Set DOCUMENTS_FOLDER_ID and DATABASE_ID in Script Properties');
  const root=DriveApp.getFolderById(rootId);
  assertPrivateDocumentFolder_(root);
+ assertPrivateDatabase_(dbId);
  const db=SpreadsheetApp.openById(dbId);
  const t=db.getSheetByName('Documents')||db.insertSheet('Documents');
  if(!t.getLastRow()){t.appendRow(DOCUMENT_HEADERS);t.setFrozenRows(1);}
  if(JSON.stringify(t.getRange(1,1,1,10).getValues()[0])!==JSON.stringify(DOCUMENT_HEADERS))throw Error('Documents schema mismatch');
  return {root,t};
 }
+function assertPrivateDatabase_(id){const f=DriveApp.getFileById(id),owner=f.getOwner(),me=Session.getEffectiveUser().getEmail();if(!owner||!me||normalizeEmail_(owner.getEmail())!==normalizeEmail_(me)||f.getSharingAccess()!==DriveApp.Access.PRIVATE||f.getEditors().some(u=>normalizeEmail_(u.getEmail())!==normalizeEmail_(me))||f.getViewers().length)throw Error('Use an owner-only private database');}
 function assertPrivateDocumentFolder_(folder){
  const owner=folder.getOwner(),me=Session.getEffectiveUser().getEmail();
  if(!owner||owner.getEmail().toLowerCase()!==me.toLowerCase()||folder.getSharingAccess()!==DriveApp.Access.PRIVATE||folder.getEditors().some(u=>u.getEmail().toLowerCase()!==me.toLowerCase())||folder.getViewers().length)throw Error('Use an owner-only private document folder');
@@ -44,7 +46,8 @@ function uploadDocument(input){
  else if(loanId&&!state.loans.some(l=>l.id===loanId&&l.customerId===input.customerId))throw Error('Loan does not belong to customer');
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
- const {root,t}=documentContext_();
+ requirePermission_(actor_(),'documents.write');const {root,t}=documentContext_();
+ const current=replayJournal_(journalRows_(journalSheet_()));if(!current.customers.some(c=>c.id===input.customerId)||(!guarantorStatement&&loanId&&!current.loans.some(l=>l.id===loanId&&l.customerId===input.customerId)))throw Error('Customer or loan no longer available');
  if(guarantorStatement){const latest=replayJournal_(journalRows_(journalSheet_()));if(!latest.applications.some(a=>a.id===loanId&&a.customerId===input.customerId&&a.asset&&a.status==='PENDING'&&a.parties?.length===2))throw Error('Application no longer available for guarantor upload');}
  const existing=documentRows_(t).find(r=>r[0]===input.id);
  if(existing){if(existing[1]!==input.customerId||existing[2]!==loanId||existing[3]!==input.category||existing[4]!==input.name||existing[9]!==hash)throw Error('Upload ID conflict');return {id:existing[0],duplicate:true};}
