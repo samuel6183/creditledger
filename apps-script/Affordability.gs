@@ -34,7 +34,7 @@ function affordabilityCalculate_(analysis,product,policy,extra){
  return {version:AFFORDABILITY_VERSION,months,income,expense,debt,disposable:income-expense-debt,dti:income?debt/income:null,stressedIncome,base,stress,monthlyCap,periodCap,principal:candidate,policy,productId:product.id,status:'REVIEW_REQUIRED',warnings};
 }
 function assessMpesaAffordability(input){
- requireOwner_();if(!actor_().owner||!input||input.synthetic!==true)throw Error('Owner-only synthetic assessment');
+ requirePermission_(actor_(),'applications.write');if(!input||input.synthetic!==true)throw Error('Owner-only synthetic assessment');
  const state=loadSandboxState();
  if(!state.customers.some(c=>c.id===input.customerId))throw Error('Customer not found');
  const product=state.products.find(p=>p.id===input.productId);if(!product)throw Error('Product not found');
