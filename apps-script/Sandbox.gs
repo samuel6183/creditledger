@@ -39,6 +39,7 @@ function sandboxAction(state,action,input,internalReplay){
  case 'followUp':{result=followUpRecord_(s,input);s.followUps=(s.followUps||[]).concat([result]);break;}
  case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
  case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
+ case 'reverseRepayment':{result=reverseRepayment_(s,input);break;}
  case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if(s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
  const due=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);if(amount>due)throw Error('Overpayment not supported');
  let left=amount,principal=0,interest=0;for(const r of l.schedule){let v=Math.min(left,r.interestCents-r.paidInterest);r.paidInterest+=v;interest+=v;left-=v;v=Math.min(left,r.principalCents-r.paidPrincipal);r.paidPrincipal+=v;principal+=v;left-=v;}
@@ -48,4 +49,4 @@ function sandboxAction(state,action,input,internalReplay){
  }
  s.audit.push({action,reference:result.id});return {state:s,result};
 }
-function sandboxStatement(state,loanId){const l=state.loans.find(x=>x.id===loanId);if(!l)throw Error('Loan not found');const payments=state.payments.filter(x=>x.loanId===loanId);return {loanId,status:l.status,principal:l.principal,principalOutstanding:l.principal-payments.reduce((a,x)=>a+x.principal,0),contractOutstanding:l.schedule.reduce((a,r)=>a+r.totalCents-r.paidPrincipal-r.paidInterest,0),payments};}
+function sandboxStatement(state,loanId){const l=state.loans.find(x=>x.id===loanId);if(!l)throw Error('Loan not found');const payments=state.payments.filter(x=>x.loanId===loanId);return {loanId,status:l.status,principal:l.principal,principalOutstanding:l.principal-payments.filter(x=>!x.reversed).reduce((a,x)=>a+x.principal,0),contractOutstanding:l.schedule.reduce((a,r)=>a+r.totalCents-r.paidPrincipal-r.paidInterest,0),payments};}
