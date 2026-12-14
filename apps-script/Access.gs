@@ -40,10 +40,11 @@ function scopedState_(actor,state){
  return {customers:can('customers.read')?state.customers:[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],fees:can('payments.read')?(state.fees||[]):[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
 }
 function actor_(){
+ if(employeeActorContext_)return employeeActorContext_;
  const p=PropertiesService.getScriptProperties(),owner=p.getProperty('SECURITY_OWNER_EMAIL');
  if(!owner)throw Error('Run setupAccessControl as deployment owner first');
  if(normalizeEmail_(Session.getEffectiveUser().getEmail())!==normalizeEmail_(owner))throw Error('Unexpected execution identity');
- return resolveAccess_(Session.getActiveUser().getEmail(),owner,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),p.getProperty('EMPLOYEE_ACCESS_ENABLED')==='true');
+ return resolveAccess_(Session.getActiveUser().getEmail(),owner,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),false);
 }
 function setupAccessControl(){
  requireOwner_();
@@ -64,7 +65,7 @@ function saveAccessUser(input){
  if(!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||email===a.email||email.length>254)throw Error('Invalid employee email');
  if(!Object.prototype.hasOwnProperty.call(ACCESS_ROLES,input.role)||typeof input.active!=='boolean'||!Number.isSafeInteger(input.limitCents)||input.limitCents<0||input.limitCents>100000000000||!Array.isArray(input.permissions)||input.permissions.some(p=>!ACCESS_PERMISSIONS.includes(p)||p==='users.manage'))throw Error('Invalid employee settings');
  const p=PropertiesService.getScriptProperties(),users=JSON.parse(p.getProperty('ACCESS_USERS')||'{}');
- users[email]={role:input.role,active:input.active,limitCents:input.limitCents,permissions:[...new Set(input.permissions)]};
+ users[email]={...(users[email]?.oauthSubject?{oauthSubject:users[email].oauthSubject}:{}),role:input.role,active:input.active,limitCents:input.limitCents,permissions:[...new Set(input.permissions)]};
  const json=JSON.stringify(users);if(json.length>8000)throw Error('Prototype user registry capacity exceeded');
  p.setProperty('ACCESS_USERS',json);return {saved:true};
  }finally{lock.releaseLock();}
