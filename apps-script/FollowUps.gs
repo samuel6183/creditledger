@@ -8,7 +8,7 @@ function followUpRecord_(state,input){
  if(input.outcome==='Promise to pay'){
  const amount=input.amount,remaining=l.schedule.reduce((v,r)=>v+r.totalCents-r.paidPrincipal-r.paidInterest,0);
  if(!Number.isSafeInteger(amount)||amount<=0||amount>remaining||!validCollectionDay_(input.promiseDate)||input.promiseDate<today)throw Error('Invalid promise amount or date');
- promise={amount,date:input.promiseDate,paidBaseline:state.payments.filter(p=>p.loanId===l.id).reduce((v,p)=>v+p.amount,0)};
+ promise={amount,date:input.promiseDate,paidBaseline:state.payments.filter(p=>p.loanId===l.id&&!p.reversed).reduce((v,p)=>v+p.amount,0)};
  }
  return {id:'FU'+((state.followUps||[]).length+1),loanId:l.id,channel:input.channel,outcome:input.outcome,notes:input.notes.trim(),recordedDay:today,promise};
 }
@@ -18,9 +18,9 @@ function followUpStatus_(state,asOf,rows){
  let paymentIndex=0;for(const r of rows){if(r[2]==='repay'){paymentIndex++;paymentDates.set('R'+paymentIndex,collectionDay_(r[1] instanceof Date?r[1].toISOString():r[1]));}}
  for(const f of list)if(f.promise)latest.set(f.loanId,f.id);
  return list.map(f=>{if(!f.promise)return {...f,status:'Contact logged'};if(latest.get(f.loanId)!==f.id)return {...f,status:'Superseded'};
- let total=0,unknown=false;for(const p of state.payments.filter(p=>p.loanId===f.loanId)){const previous=total;total+=p.amount;const eligible=Math.max(0,total-Math.max(previous,f.promise.paidBaseline));if(!eligible)continue;const day=paymentDates.get(p.id);if(!day)unknown=true;}
+ let total=0,unknown=false;for(const p of state.payments.filter(p=>p.loanId===f.loanId&&!p.reversed)){const previous=total;total+=p.amount;const eligible=Math.max(0,total-Math.max(previous,f.promise.paidBaseline));if(!eligible)continue;const day=paymentDates.get(p.id);if(!day)unknown=true;}
  const paid= Math.max(0,total-f.promise.paidBaseline);
- let onTime=0,running=0;for(const p of state.payments.filter(p=>p.loanId===f.loanId)){const prev=running;running+=p.amount;const eligible=Math.max(0,running-Math.max(prev,f.promise.paidBaseline));const day=paymentDates.get(p.id);if(day&&day<=f.promise.date)onTime+=eligible;}
+ let onTime=0,running=0;for(const p of state.payments.filter(p=>p.loanId===f.loanId&&!p.reversed)){const prev=running;running+=p.amount;const eligible=Math.max(0,running-Math.max(prev,f.promise.paidBaseline));const day=paymentDates.get(p.id);if(day&&day<=f.promise.date)onTime+=eligible;}
  const status=unknown?'Payment date unverified':onTime>=f.promise.amount?'Kept':asOf>f.promise.date?(paid>=f.promise.amount?'Paid late':'Missed'):'Open';
  return {...f,status,paid};
  }).reverse();
