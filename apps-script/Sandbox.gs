@@ -46,6 +46,9 @@ function sandboxAction(state,action,input,internalReplay){
  case 'requestWriteOff':{result=writeOffRequest_(s,input);get(s.loans,input.loanId).writeOffPending=result;break;}
  case 'decideWriteOff':{result=writeOffDecision_(s,input);break;}
  case 'recoverWriteOff':{result=recoverWrittenOff_(s,input);break;}
+ case 'postPenalty':{result=penaltyAction_(s,input,'charge');break;}
+ case 'payPenalty':{result=penaltyAction_(s,input,'payment');break;}
+ case 'waivePenalty':{result=penaltyAction_(s,input,'waiver');break;}
  case 'earlySettlement':{result=earlySettlement_(s,input);break;}
  case 'reverseRepayment':{result=reverseRepayment_(s,input);break;}
  case 'repay':{const l=get(s.loans,input.loanId);const amount=money(input.amount);const ref=name(input.reference);if((s.financeEntries||[]).some(p=>p.reference.toUpperCase()===ref.toUpperCase())||s.payments.some(p=>p.reference===ref)||(s.fees||[]).some(f=>f.reference===ref))throw Error('Duplicate payment reference');if(l.status!=='ACTIVE')throw Error('Loan not active');
@@ -57,4 +60,4 @@ function sandboxAction(state,action,input,internalReplay){
  }
  s.audit.push({action,reference:result.id});return {state:s,result};
 }
-function sandboxStatement(state,loanId){const l=state.loans.find(x=>x.id===loanId);if(!l)throw Error('Loan not found');const payments=state.payments.filter(x=>x.loanId===loanId);return {loanId,status:l.status,principal:l.principal,principalOutstanding:l.writeOff?0:l.principal-payments.filter(x=>!x.reversed).reduce((a,x)=>a+x.principal,0),contractOutstanding:l.writeOff?0:l.schedule.reduce((a,r)=>a+r.totalCents-r.paidPrincipal-r.paidInterest,0),writtenOffPrincipalRemaining:l.writeOff?l.writeOff.principal-l.writeOff.recovered:0,uncollectedWrittenOffInterest:l.writeOff?.uncollectedInterest||0,payments};}
+function sandboxStatement(state,loanId){const l=state.loans.find(x=>x.id===loanId);if(!l)throw Error('Loan not found');const payments=state.payments.filter(x=>x.loanId===loanId);return {loanId,status:l.status,principal:l.principal,principalOutstanding:l.writeOff?0:l.principal-payments.filter(x=>!x.reversed).reduce((a,x)=>a+x.principal,0),contractOutstanding:l.writeOff?0:l.schedule.reduce((a,r)=>a+r.totalCents-r.paidPrincipal-r.paidInterest,0),penaltyOutstanding:penaltyBalance_(l),writtenOffPrincipalRemaining:l.writeOff?l.writeOff.principal-l.writeOff.recovered:0,uncollectedWrittenOffInterest:l.writeOff?.uncollectedInterest||0,payments};}
