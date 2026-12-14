@@ -14,6 +14,24 @@ function feeReceipt_(state,input){
  if((state.fees||[]).some(x=>x.reference===input.reference)||state.payments.some(x=>x.reference===input.reference))throw Error('Duplicate receipt reference');
  return {id:'F'+((state.fees||[]).length+1),kind:input.kind,targetId:input.targetId,customerId:due.customerId,amount:due.amount,reference:input.reference};
 }
+function registrationGate_(state,customerId){
+ const c=state.customers.find(x=>x.id===customerId);if(!c)throw Error('Customer not found');
+ // Preserve grandfathered registrations predating fee introduction.
+ if(c.feePolicy!==1)return;
+ if(!(state.fees||[]).some(f=>f.kind==='registration'&&f.targetId===c.id&&f.customerId===c.id&&f.amount===FEE_POLICY_V1.registration))throw Error('Registration fee of KES 500 must be paid before submitting a loan application.');
+}
+function testRegistrationGate(){
+ requireOwner_();let s=newSandbox(),n=0;const act=(a,i)=>{const r=sandboxAction(s,a,i);s=r.state;return r.result},check=v=>{if(!v)throw Error('Registration check '+(n+1));n++},deny=f=>{let rejected=false;try{f()}catch(e){rejected=true}check(rejected)};
+ const c=act('customer',{name:'Synthetic',feePolicy:1}),other=act('customer',{name:'Other synthetic',feePolicy:1}),old=act('customer',{name:'Legacy'});
+ deny(()=>registrationGate_(s,c.id));deny(()=>registrationGate_(s,'missing'));
+ act('fee',{kind:'registration',targetId:other.id,reference:'REG-OTHER'});deny(()=>registrationGate_(s,c.id));
+ act('fee',{kind:'registration',targetId:c.id,reference:'REG-TEST'});registrationGate_(s,c.id);check(true);
+ const p=act('product',{name:'Demo',category:'microloan',rate:12,periods:12,frequency:12,method:'flat'});
+ for(let i=0;i<2;i++){registrationGate_(s,c.id);act('apply',{customerId:c.id,productId:p.id,principal:100000,feePolicy:1});}
+ check(s.applications.length===2);check(s.fees.filter(f=>f.targetId===c.id&&f.kind==='registration').length===1);
+ registrationGate_(s,old.id);check(true);
+ console.log('REGISTRATION GATE TESTS PASSED: '+n);return n;
+}
 function processingDeduction_(state,a){
  if(a.feePolicy!==1||(state.fees||[]).some(f=>f.kind==='processing'&&f.targetId===a.id))return 0;
  return feeDue_(state,'processing',a.id).amount;
