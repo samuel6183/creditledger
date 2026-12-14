@@ -9,7 +9,8 @@ function sandboxAction(state,action,input,internalReplay){
  const post=(ref,lines)=>{if(lines.reduce((a,x)=>a+x.debit-x.credit,0)!==0)throw Error('Unbalanced journal');s.ledger.push({ref,lines});};
  let result;
  switch(action){
- case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.feePolicy===1?{feePolicy:1}:{})};s.customers.push(result);break;
+ case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.profileVersion===1?customerProfile_(s,input):{}),...(input.feePolicy===1?{feePolicy:1}:{})};s.customers.push(result);break;
+ case 'customerProfile':{const c=get(s.customers,input.id);Object.assign(c,customerProfile_(s,input));result=c;break;}
  case 'product':
  if(!['microloan','asset'].includes(input.category))throw Error('Invalid category');
  quoteLoan(100000,input.rate,input.periods,input.frequency,input.method);
