@@ -41,6 +41,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))&&!(['returnCorrection','rejectApplication'].includes(action)&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).assignmentCreated===input.assignmentCreated&&JSON.parse(existing[3]).reason===String(input.reason||'').trim())&&!(action==='assignApproval'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).approver===normalizeEmail_(input.approver))))throw Error('Request ID conflict');
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
+ if(action==='voidTestApplication'&&!actor.owner)throw Error('Owner only');
  if(action==='fee'&&input.kind==='processing')throw Error('Processing fee is deducted at disbursement');
  if(action==='followUp'){if(!actor.owner)throw Error('Owner only');if(input.recordedDay!==collectionDay_(new Date().toISOString()))throw Error('Refresh collections before recording contact');}
  if(action==='applicationParties'&&!actor.owner)throw Error('Owner only');
