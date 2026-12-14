@@ -51,6 +51,8 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(action==='customerProfile')requirePermission_(actor,'customers.write');
  if(action==='apply')registrationGate_(state,input.customerId);
  input=feePolicyInput_(action,input);
+ if(action==='requestRestructure')input={loanId:input.loanId,expectedPrincipal:input.expectedPrincipal,expectedInterest:input.expectedInterest,waiveInterest:input.waiveInterest,rate:input.rate,periods:input.periods,frequency:input.frequency,method:input.method,reason:input.reason,actor:actor.email,created:requestId};
+ if(action==='decideRestructure')input={loanId:input.loanId,requestCreated:input.requestCreated,decision:input.decision,reason:input.reason,actor:actor.email,day:collectionDay_(new Date().toISOString())};
  if(action==='assignApproval')input=assignmentInput_(actor,state,rows,input);
  if(action==='returnCorrection')input=correctionInput_(actor,state,input);
  if(action==='rejectApplication')input=rejectionInput_(actor,state,rows,input);
