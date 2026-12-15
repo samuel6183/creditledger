@@ -216,14 +216,24 @@ function pdfCategory(t,p,w){t=t.toLowerCase();if(w&&/\b(loan repayment|fuliza re
 function pdfLines(items){const rows=[];for(const it of items){if(!it.str||!it.str.trim())continue;const x=it.transform[4],y=it.transform[5];let row=rows.find(v=>Math.abs(v.y-y)<=2);if(!row){row={y,items:[]};rows.push(row)}row.items.push({x,t:it.str.trim()})}return rows.sort((a,b)=>b.y-a.y).map(r=>r.items.sort((a,b)=>a.x-b.x))}
 function pdfReconcileOrder(rows){
  const valid=a=>a.every((r,i)=>!i||(a[i-1].date<=r.date&&a[i-1].balance+r.paid-r.out===r.balance));
- if(valid(rows))return rows;
- const reverse=rows.slice().reverse();if(valid(reverse))return reverse;
- // Only reorder within a date, and only where the running balance uniquely identifies the next entry.
+ if(valid(rows))return rows;const reverse=rows.slice().reverse();if(valid(reverse))return reverse;
  const groups=new Map();for(const row of rows){if(!groups.has(row.date))groups.set(row.date,[]);groups.get(row.date).push(row)}
  const days=[...groups.keys()].sort(),result=[];let prior=null;
- for(const day of days){const pending=groups.get(day).slice();
- if(prior===null){const ends=new Set(pending.map(r=>r.balance));const starts=pending.filter(r=>!ends.has(r.balance-r.paid+r.out));if(starts.length!==1)throw Error('Cannot uniquely determine opening transaction on '+day+'; review original statement');prior=starts[0].balance-starts[0].paid+starts[0].out;}
- while(pending.length){const matches=pending.filter(r=>r.balance-r.paid+r.out===prior);if(matches.length!==1)throw Error('Balance chain '+(matches.length?'ambiguous':'broken')+' on '+day+' near receipt '+pending[0].id+'. Check missing rows or amount columns against original PDF. No rows imported.');const row=matches[0];result.push(row);prior=row.balance;pending.splice(pending.indexOf(row),1);}
+ const opening=r=>r.balance-r.paid+r.out;
+ for(const day of days){const pending=groups.get(day),edges=new Map(),degrees=new Map();
+ const degree=(v,n)=>degrees.set(v,(degrees.get(v)||0)+n);
+ for(const row of pending){const from=opening(row);if(!edges.has(from))edges.set(from,[]);edges.get(from).push(row);degree(from,1);degree(row.balance,-1);}
+ const starts=[...degrees].filter(([v,n])=>n===1),ends=[...degrees].filter(([v,n])=>n===-1);
+ if([...degrees.values()].some(n=>Math.abs(n)>1)||starts.length!==ends.length||starts.length>1)throw Error('Broken balance chain on '+day+'; verify extracted rows against PDF');
+ if(prior===null){if(starts.length===1)prior=starts[0][0];else throw Error('Opening balance is ambiguous on '+day+'; use manual entry or verified opening balance');}
+ if(starts.length&&starts[0][0]!==prior)throw Error('Opening balance mismatch on '+day);
+ // Bounded search only for ambiguous days. Never accept a partial or non-unique chain.
+ const used=new Set(),trail=[],solutions=[];let steps=0;
+ function walk(balance){if(++steps>50000)throw Error('Too many possible transaction orders on '+day+'; manual verification required');if(trail.length===pending.length){solutions.push(trail.slice());return}for(const row of edges.get(balance)||[]){if(used.has(row))continue;used.add(row);trail.push(row);walk(row.balance);trail.pop();used.delete(row);if(solutions.length>1)return}}
+ // Prefer an already valid source order within this date, including reversal.
+ const candidates=[pending,pending.slice().reverse()].filter(a=>opening(a[0])===prior&&valid(a));
+ let ordered;if(candidates.length)ordered=candidates[0];else{if(pending.length>500)throw Error('Complex transaction ordering on '+day+'; manual verification required');walk(prior);if(solutions.length!==1)throw Error((solutions.length?'Multiple complete balance chains':'No complete balance chain')+' on '+day+'; manual verification required');ordered=solutions[0];}
+ result.push(...ordered);prior=ordered[ordered.length-1].balance;
  }
  if(!valid(result)||result.length!==rows.length)throw Error('Extracted balances do not reconcile');return result;
 }
