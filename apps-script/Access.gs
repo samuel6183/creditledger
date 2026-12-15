@@ -60,7 +60,8 @@ function setupAccessControl(){
  p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');
  console.log('ACCESS CONTROL READY; employee access remains disabled');
 }
-function getAccessProfile(){const a=actor_();return {...a,environment:storageEnvironment_().mode,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')};}
+function companyBrand_(props){const raw=String(props.getProperty('COMPANY_NAME')||'').trim(),name=/^[A-Za-z0-9][A-Za-z0-9 .&_-]{2,79}$/.test(raw)?raw:'CreditLedger';const theme=props.getProperty('COMPANY_THEME')||'navy';const palettes={navy:{sidebar:'#142c43',accent:'#1c7763'},forest:{sidebar:'#183e35',accent:'#216b4f'},slate:{sidebar:'#303c52',accent:'#435d85'},plum:{sidebar:'#493249',accent:'#765077'}};const colors=Object.prototype.hasOwnProperty.call(palettes,theme)?palettes[theme]:palettes.navy;return {name,...colors};}
+function getAccessProfile(){const a=actor_();return {...a,company:companyBrand_(PropertiesService.getScriptProperties()),environment:storageEnvironment_().mode,roles:ACCESS_ROLES,availablePermissions:ACCESS_PERMISSIONS.filter(p=>p!=='users.manage')};}
 function listAccessUsers(){const a=actor_();requirePermission_(a,'users.manage');if(!a.owner)throw Error('Owner manages access');return Object.entries(JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_USERS')||'{}')).map(([email,u])=>({email,...u}));}
 function saveAccessUser(input){
  const lock=LockService.getScriptLock();lock.waitLock(30000);
@@ -88,3 +89,5 @@ function testAccessControl(){
  const data={customers:[1],products:[1],applications:[1],loans:[1],assets:[1],payments:[1],ledger:[1],audit:[1]};const view=scopedState_(a,data);check(view.customers.length===1&&view.ledger.length===0&&view.payments.length===0&&view.audit.length===0);
  deny(()=>accessPolicy_(a,'repay',{},s,{}));console.log('ACCESS POLICY TESTS PASSED: '+checks);return checks;
 }
+
+function testCompanyBranding(){requireOwner_();let n=0;const check=x=>{if(!x)throw Error('Branding test '+(n+1));n++},brand=x=>companyBrand_({getProperty:k=>x[k]||null});check(brand({}).name==='CreditLedger');check(brand({COMPANY_NAME:'Example Finance'}).name==='Example Finance');check(brand({COMPANY_NAME:'<script>'}).name==='CreditLedger');check(brand({COMPANY_THEME:'forest'}).sidebar==='#183e35');check(brand({COMPANY_THEME:'constructor'}).sidebar==='#142c43');check(brand({COMPANY_THEME:'url(evil)'}).accent==='#1c7763');console.log('COMPANY BRANDING TESTS PASSED: '+n);return n;}
