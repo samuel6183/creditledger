@@ -21,3 +21,29 @@ function benchmarkCreditLedger(){
  }
  console.log(JSON.stringify(results));return results;
 }
+
+ // Pure capacity fixture: 1,000 customers, 500 active loans, 10,000 journal commands.
+ // No sheet writes, no live employee traffic, no production approvals.
+ function benchmarkCreditLedgerCapacity(){
+ requireOwner_();if(storageEnvironment_().mode!=='TEST')throw Error('TEST environment required');
+ const started=Date.now(),rows=[];let state=newSandbox();
+ const append=(action,input)=>{const next=sandboxAction(state,action,input,true);state=next.state;rows.push(['capacity_'+String(rows.length+1).padStart(8,'0'),'2026-01-01T09:00:00Z',action,JSON.stringify(input),'fixture@example.invalid']);return next.result;};
+ append('capital',{amount:1000000000,reference:'CAPACITY-CAPITAL'});
+ const product=append('product',{name:'Capacity fixture',category:'microloan',rate:12,periods:24,frequency:12,method:'flat'});
+ for(let i=0;i<1000;i++)append('customer',{name:'Synthetic customer '+(i+1)});
+ for(let i=0;i<500;i++){const a=append('apply',{customerId:'C'+(i+1),productId:product.id,principal:1200000});append('approve',{id:a.id});append('disburse',{id:a.id});}
+ let payments=0;while(rows.length<10000){const l=state.loans[payments%500];append('repay',{loanId:l.id,amount:l.schedule[Math.floor(payments/500)].totalCents,reference:'CAPACITY-PAY-'+payments});payments++;}
+ const fixtureMs=Date.now()-started,beginReplay=Date.now(),replayed=replayJournal_(rows),replayMs=Date.now()-beginReplay;
+ const reportStart=Date.now(),report=financialReport_(replayed),reportMs=Date.now()-reportStart;
+ const check=(ok,label)=>{if(!ok)throw Error('Capacity invariant: '+label);return label;};
+ const passed=[check(replayed.customers.length===1000,'customer count'),check(replayed.loans.length===500&&replayed.loans.every(l=>l.status==='ACTIVE'),'active loans'),check(rows.length===10000,'journal count'),check(replayed.payments.length===payments,'payment count'),check(report.debit===report.credit&&report.unbalanced===0,'balanced ledger'),check(report.principalDifference===0&&report.equityDifference===0&&report.feeDifference===0,'financial reconciliation'),check(report.unknownAccounts.length===0,'known accounts'),check(JSON.stringify(state)===JSON.stringify(replayed),'deterministic replay')];
+ const last=rows[rows.length-1],input=JSON.parse(last[3]),retryStart=Date.now(),retry=journalCommand_(rows,last[0],last[2],input),retryMs=Date.now()-retryStart;
+ passed.push(check(retry.duplicate&&retry.state.payments.length===payments,'idempotent retry'));
+ const deny=(fn,label)=>{let rejected=false;try{fn()}catch(e){rejected=true}passed.push(check(rejected,label));};
+ deny(()=>journalCommand_(rows,last[0],last[2],{...input,amount:1}),'conflicting request rejected');
+ deny(()=>sandboxAction(replayed,'repay',input),'duplicate payment reference rejected');
+ deny(()=>sandboxAction(replayed,'disburse',{id:'A1'}),'duplicate disbursement rejected');
+ deny(()=>replayJournal_(rows.concat([last])),'duplicate journal row rejected');
+ const result={customers:1000,activeLoans:500,journalRows:rows.length,payments,fixtureMs,replayMs,reportMs,retryMs,serializedStateCharacters:JSON.stringify(replayed).length,passed:passed.length,checks:passed,scope:'In-memory only; not a concurrent RPC or Sheets latency test'};
+ console.log('CAPACITY RESULT: '+JSON.stringify(result));return result;
+ }
