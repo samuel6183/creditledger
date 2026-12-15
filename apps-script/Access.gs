@@ -30,6 +30,7 @@ function accessPolicy_(actor,action,input,state,makers){
  const a=state.applications.find(x=>x.id===input.id);
  if(!a)throw Error('Application not found');
  if(action==='approve'){
+ if(a.assignment?.reviewOnly)throw Error('Review-only assignment cannot approve');
  if(!makers[a.id])throw Error('Legacy application lacks verified maker; cannot approve');
  if(makers[a.id]===actor.email)throw Error('Maker cannot approve own application');
  if(a.routingPolicy||a.assignment)approverGate_(actor,a);
