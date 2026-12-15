@@ -27,7 +27,7 @@ function journalCommand_(rows,requestId,action,input){
 }
 function requireOwner_(){
  const caller=Session.getActiveUser().getEmail(),owner=Session.getEffectiveUser().getEmail();
- if(!caller||!owner||caller.toLowerCase()!==owner.toLowerCase())throw Error('Owner-only development access');
+ if(!ownerIdentityAllowed_(caller,owner,PropertiesService.getScriptProperties().getProperty('SECURITY_OWNER_EMAIL')))throw Error('Owner-only development access');
 }
 function saveSandboxAction(requestId,action,input){const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
@@ -101,3 +101,6 @@ function makerMap_(rows){
  try{const profile=getAccessProfile(),rows=journalRows_(journalSheet_()),state=scopedState_(profile,replayJournal_(rows));return {profile,state,serverMs:Date.now()-began,journalRows:rows.length};}
  finally{lock.releaseLock();}
  }
+
+function ownerIdentityAllowed_(active,effective,configured){const a=normalizeEmail_(active),e=normalizeEmail_(effective),c=normalizeEmail_(configured);return !!a&&a===e&&(!c||c===a);}
+function testOwnerIdentityBoundary(){requireOwner_();const a='owner@example.invalid',b='staff@example.invalid',cases=[[a,a,a,true],[b,a,a,false],['',a,a,false],[a,b,a,false],[b,b,a,false],[a,a,'',true],['','',a,false],[' OWNER@example.invalid ',a,a,true]];for(const [x,y,z,w] of cases)if(ownerIdentityAllowed_(x,y,z)!==w)throw Error('Owner identity boundary failed');console.log('OWNER IDENTITY BOUNDARY TESTS PASSED: '+cases.length);return cases.length;}
