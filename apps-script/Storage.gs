@@ -94,3 +94,10 @@ function makerMap_(rows){
  for(const r of rows){const next=sandboxAction(s,r[2],JSON.parse(r[3]),true);if(r[2]==='apply'&&rActor_(r))map[next.result.id]=rActor_(r);s=next.state;}
  return map;
 }
+
+ // Single authenticated workspace response; no additional profile RPC.
+ function loadWorkspaceFast(){
+ const began=Date.now(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const profile=getAccessProfile(),rows=journalRows_(journalSheet_()),state=scopedState_(profile,replayJournal_(rows));return {profile,state,serverMs:Date.now()-began,journalRows:rows.length};}
+ finally{lock.releaseLock();}
+ }
