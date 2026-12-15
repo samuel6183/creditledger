@@ -38,7 +38,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  const existing=rows.find(r=>r[0]===requestId);
  if(existing){
  if(existing[2]==='cancelRequest')throw Error('Request cancelled; submit a new request');
- if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))&&!(['returnCorrection','rejectApplication'].includes(action)&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).assignmentCreated===input.assignmentCreated&&JSON.parse(existing[3]).reason===String(input.reason||'').trim())&&!(action==='assignApproval'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).approver===normalizeEmail_(input.approver))))throw Error('Request ID conflict');
+ if(rActor_(existing)!==actor.email||existing[2]!==action||(existing[3]!==JSON.stringify(input)&&existing[3]!==JSON.stringify(feePolicyInput_(action,input))&&!sameFeeRequest_(action,input,JSON.parse(existing[3]))&&!(['returnCorrection','rejectApplication'].includes(action)&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).assignmentCreated===input.assignmentCreated&&JSON.parse(existing[3]).reason===String(input.reason||'').trim())&&!(action==='assignApproval'&&JSON.parse(existing[3]).applicationId===input.applicationId&&JSON.parse(existing[3]).approver===normalizeEmail_(input.approver))))throw Error('Request ID conflict');
  return {duplicate:true,result:null,state:scopedState_(actor,state)};
  }
  if(['capital','expense'].includes(action)&&!actor.owner)throw Error('Owner only');
@@ -50,7 +50,7 @@ function saveSandboxAction(requestId,action,input){const lock=LockService.getScr
  if(action==='applicationParties')requirePermission_(actor,'applications.write');
  if(action==='customerProfile')requirePermission_(actor,'customers.write');
  if(action==='apply')registrationGate_(state,input.customerId);
- input=feePolicyInput_(action,input);
+ input=['customer','apply'].includes(action)?snapshotFeeInput_(action,input,configuredFeeTerms_(PropertiesService.getScriptProperties())):feePolicyInput_(action,input);
  if(['postPenalty','payPenalty','waivePenalty'].includes(action)){if(!actor.owner)throw Error('Owner only');const day=collectionDay_(new Date().toISOString());input={...input,day};if(action==='postPenalty'){const l=state.loans.find(x=>x.id===input.loanId),r=collectionSnapshot_(state,rows,day).loans.find(x=>x.id===input.loanId),a=l&&state.applications.find(x=>x.id===l.applicationId),p=a&&state.products.find(x=>x.id===a.productId);if(!r||r.dpd===null||!p)throw Error('Known overdue dates required');input.start=r.start;input.frequency=l.restructureFrequency||p.frequency;const q=input.policy||{};input.policy={enabled:q.enabled,type:q.type,basis:q.basis,frequency:q.frequency,graceDays:q.graceDays,capCents:q.capCents,value:q.value};}}
  if(action==='recoverWriteOff'&&!actor.owner)throw Error('Owner only');
  if(action==='decideWriteOff'&&input.decision==='approve'&&penaltyBalance_(state.loans.find(x=>x.id===input.loanId)||{})>0)throw Error('Resolve outstanding penalties before write-off');
