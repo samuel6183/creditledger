@@ -29,7 +29,7 @@ function sandboxAction(state,action,input,internalReplay){
  case 'rejectApplication':{const a=get(s.applications,input.applicationId);a.rejection=rejectionRecord_(s,input);a.status='REJECTED';result={id:a.id};break;}
  case 'returnCorrection':{const a=get(s.applications,input.applicationId);a.correction=returnCorrection_(s,input);a.correctionHistory=(a.correctionHistory||[]).concat([a.correction]);delete a.assignment;result={id:a.id};break;}
  case 'assignApproval':{const a=get(s.applications,input.applicationId);a.assignment=approvalAssignment_(s,input);a.assignmentHistory=(a.assignmentHistory||[]).concat([a.assignment]);delete a.correction;result={id:a.id};break;}
- case 'approve':{const a=get(s.applications,input.id);if(a.status!=='PENDING')throw Error('Not pending');a.status='APPROVED';result=a;break;}
+ case 'approve':{const a=get(s.applications,input.id);if(a.status!=='PENDING')throw Error('Not pending');if(a.assignment?.reviewOnly)throw Error('Review-only assignment cannot approve');a.status='APPROVED';result=a;break;}
  case 'disburse':{const a=get(s.applications,input.id);if(a.status!=='APPROVED')throw Error('Not approved');const p=get(s.products,a.productId);
  const schedule=quoteLoan(a.principal,p.rate,p.periods,p.frequency,p.method).map(r=>({...r,paidPrincipal:0,paidInterest:0}));
  result={id:id(s.loans,'L'),customerId:a.customerId,applicationId:a.id,principal:a.principal,schedule,status:'ACTIVE'};s.loans.push(result);if(a.asset)s.assets.push({id:id(s.assets,'B'),loanId:result.id,...a.asset});a.status='DISBURSED';
