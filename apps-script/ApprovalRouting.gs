@@ -6,7 +6,7 @@ function eligibleApprovers_(actor,a,maker,users,owner){
 function approvalAssignment_(state,input){
  const a=state.applications.find(x=>x.id===input.applicationId);
  if(!a||a.status!=='PENDING'||!a.assessment)throw Error('Pending application with saved assessment required');
- if(!a.assessment.fits&&input.reviewOnly!==true)throw Error('Above-capacity application requires review-only routing');
+ if(!assessmentReady_(a.assessment)&&input.reviewOnly!==true)throw Error('Above-capacity application requires review-only routing');
  if(a.correction&&a.correction.appraiser!==input.sender)throw Error('Only the original appraiser may resubmit a returned application');
  if(!input.approver||!input.sender||input.approver===input.sender||input.assessmentHash!==a.assessment.hash||input.assessmentCreated!==a.assessment.created)throw Error('Invalid assignment or stale assessment');
  return {approver:input.approver,sender:input.sender,created:input.created,assessmentHash:input.assessmentHash,assessmentCreated:input.assessmentCreated,...(input.reviewOnly===true?{reviewOnly:true}:{})};
@@ -33,8 +33,8 @@ function assignmentInput_(actor,state,rows,input){
  if(a.correction&&a.correction.appraiser!==actor.email)throw Error('Only the original appraiser may resubmit');
  const p=PropertiesService.getScriptProperties(),approver=normalizeEmail_(input.approver);
  if(!eligibleApprovers_(actor,a,maker,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),normalizeEmail_(p.getProperty('SECURITY_OWNER_EMAIL'))).includes(approver))throw Error('Approver not eligible');
- if(!a.assessment)throw Error('Save an affordability assessment first');
- const reviewOnly=!a.assessment.fits;
+ if(!a.assessment)throw Error('Save an external evidence review first');
+ const reviewOnly=!assessmentReady_(a.assessment);
  if(!reviewOnly){assessmentGate_(state,a.id,new Date().toISOString());requireApplicationParties_(state,a.id);}
  return {applicationId:a.id,approver,sender:actor.email,created:new Date().toISOString(),assessmentHash:a.assessment.hash,assessmentCreated:a.assessment.created,...(reviewOnly?{reviewOnly:true}:{})};
 }
