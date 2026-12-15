@@ -11,7 +11,7 @@ function sandboxAction(state,action,input,internalReplay){
  switch(action){
  case 'capital':
  case 'expense':{result=financeEntry_(s,input,action);s.financeEntries=(s.financeEntries||[]).concat([result]);const amount=result.amount;post(result.id,action==='capital'?[{account:'Cash',debit:amount,credit:0},{account:'Owner capital',debit:0,credit:amount}]:[{account:'Operating expense: '+result.category,debit:amount,credit:0},{account:'Cash',debit:0,credit:amount}]);break;}
- case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.profileVersion===1?customerProfile_(s,input):{}),...(input.feePolicy===1?{feePolicy:1}:{})};s.customers.push(result);break;
+ case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.profileVersion===1?customerProfile_(s,input):{}),...feeSnapshot_(input,'registration')};s.customers.push(result);break;
  case 'customerProfile':{const c=get(s.customers,input.id);Object.assign(c,customerProfile_(s,input));result=c;break;}
  case 'product':
  if(!['microloan','asset'].includes(input.category))throw Error('Invalid category');
@@ -20,7 +20,7 @@ function sandboxAction(state,action,input,internalReplay){
  case 'apply':{
  get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
  let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
- result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.routingPolicy===1?{routingPolicy:1}:{}),...(input.partyPolicy===1?{partyPolicy:1}:{}),...(input.feePolicy===1?{feePolicy:1}:{})};s.applications.push(result);break;}
+ result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.routingPolicy===1?{routingPolicy:1}:{}),...(input.partyPolicy===1?{partyPolicy:1}:{}),...feeSnapshot_(input,'processing')};s.applications.push(result);break;}
  case 'applicationParties':{const a=get(s.applications,input.applicationId);a.parties=applicationParties_(s,input);result={id:a.id};break;}
  case 'assessment':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||a.customerId!==input.customerId||a.productId!==input.productId||a.principal!==input.requested)throw Error('Assessment application mismatch');a.assessmentHistory=(a.assessmentHistory||[]).concat([input]);a.assessment=input;result={id:a.id};break;}
  case 'creditReview':{const a=get(s.applications,input.applicationId);if(a.status!=='PENDING'||!a.assessment||a.assessment.hash!==input.assessmentHash||a.assessment.created!==input.assessmentCreated)throw Error('Review assessment mismatch');a.creditReviews=(a.creditReviews||[]).concat([input]);result={id:a.id};break;}
