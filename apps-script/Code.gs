@@ -53,5 +53,5 @@ function doGet(e){
  if(e&&e.parameter&&e.parameter.oauth==='test')return oauthPage_(false);
  if(e&&e.parameter&&e.parameter.identity==='test')return identityPage_();
  if(!(e&&e.parameter&&e.parameter.employee==='1'))actor_();
- return HtmlService.createHtmlOutputFromFile('Index').setTitle('CreditLedger | Development');
+ const template=HtmlService.createTemplateFromFile('Index');template.employeeMode=!!(e&&e.parameter&&e.parameter.employee==='1');return template.evaluate().setTitle('CreditLedger | Development');
 }
