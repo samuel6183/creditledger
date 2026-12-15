@@ -5,10 +5,11 @@ function eligibleApprovers_(actor,a,maker,users,owner){
 }
 function approvalAssignment_(state,input){
  const a=state.applications.find(x=>x.id===input.applicationId);
- if(!a||a.status!=='PENDING'||!a.assessment||!a.assessment.fits)throw Error('Pending application with passing assessment required');
+ if(!a||a.status!=='PENDING'||!a.assessment)throw Error('Pending application with saved assessment required');
+ if(!a.assessment.fits&&input.reviewOnly!==true)throw Error('Above-capacity application requires review-only routing');
  if(a.correction&&a.correction.appraiser!==input.sender)throw Error('Only the original appraiser may resubmit a returned application');
  if(!input.approver||!input.sender||input.approver===input.sender||input.assessmentHash!==a.assessment.hash||input.assessmentCreated!==a.assessment.created)throw Error('Invalid assignment or stale assessment');
- return {approver:input.approver,sender:input.sender,created:input.created,assessmentHash:input.assessmentHash,assessmentCreated:input.assessmentCreated};
+ return {approver:input.approver,sender:input.sender,created:input.created,assessmentHash:input.assessmentHash,assessmentCreated:input.assessmentCreated,...(input.reviewOnly===true?{reviewOnly:true}:{})};
 }
 function approverGate_(actor,a){
  if(a.correction)throw Error('Returned for correction; resubmission required');
@@ -32,9 +33,10 @@ function assignmentInput_(actor,state,rows,input){
  if(a.correction&&a.correction.appraiser!==actor.email)throw Error('Only the original appraiser may resubmit');
  const p=PropertiesService.getScriptProperties(),approver=normalizeEmail_(input.approver);
  if(!eligibleApprovers_(actor,a,maker,JSON.parse(p.getProperty('ACCESS_USERS')||'{}'),normalizeEmail_(p.getProperty('SECURITY_OWNER_EMAIL'))).includes(approver))throw Error('Approver not eligible');
- assessmentGate_(state,a.id,new Date().toISOString());
- requireApplicationParties_(state,a.id);
- return {applicationId:a.id,approver,sender:actor.email,created:new Date().toISOString(),assessmentHash:a.assessment.hash,assessmentCreated:a.assessment.created};
+ if(!a.assessment)throw Error('Save an affordability assessment first');
+ const reviewOnly=!a.assessment.fits;
+ if(!reviewOnly){assessmentGate_(state,a.id,new Date().toISOString());requireApplicationParties_(state,a.id);}
+ return {applicationId:a.id,approver,sender:actor.email,created:new Date().toISOString(),assessmentHash:a.assessment.hash,assessmentCreated:a.assessment.created,...(reviewOnly?{reviewOnly:true}:{})};
 }
 function approvalQueue_(state,email){return state.applications.filter(a=>a.status==='PENDING'&&a.assignment?.approver===email);}
 function testApprovalRouting(){
@@ -98,4 +100,17 @@ function testLoanRejection(){
  const next=sandboxAction(s,'rejectApplication',v).state,b=next.applications[0];check(b.status==='REJECTED');check(b.rejection.reason===v.reason&&b.rejection.appraiser===a.assignment.sender);check(approvalQueue_(next,v.actor).length===0);check(next.ledger.length===0&&next.loans.length===0);check(next.audit[0].action==='rejectApplication');
  deny(()=>sandboxAction(next,'approve',{id:a.id}));deny(()=>sandboxAction(next,'disburse',{id:a.id}));deny(()=>sandboxAction(next,'rejectApplication',v));deny(()=>approvalAssignment_(next,{}));check(s.applications[0].status==='PENDING');
  console.log('LOAN REJECTION TESTS PASSED: '+n);return n;
+}
+
+function testReviewOnlyRouting(){
+ requireOwner_();let n=0;const check=v=>{if(!v)throw Error('Review-only check '+(n+1));n++},deny=f=>{let b=false;try{f()}catch(e){b=true}check(b)};
+ const sender='maker@example.invalid',approver='reviewer@example.invalid',a={id:'A1',status:'PENDING',principal:100000,assessment:{fits:false,hash:'H',created:'D'}},s={...newSandbox(),applications:[a]};
+ const x={applicationId:a.id,sender,approver,created:'T',assessmentHash:'H',assessmentCreated:'D',reviewOnly:true};
+ deny(()=>approvalAssignment_(s,{...x,reviewOnly:false}));deny(()=>approvalAssignment_(s,{...x,approver:sender}));deny(()=>approvalAssignment_(s,{...x,assessmentHash:'wrong'}));
+ a.assignment=approvalAssignment_(s,x);check(a.assignment.reviewOnly===true);check(approvalQueue_(s,approver).length===1);
+ deny(()=>assessmentGate_(s,a.id,'2026-12-15T00:00:00Z'));deny(()=>sandboxAction(s,'approve',{id:a.id}));deny(()=>sandboxAction(s,'disburse',{id:a.id}));
+ const v={applicationId:a.id,actor:approver,assignmentCreated:'T',reason:'Above repayment capacity',created:'R'};
+ deny(()=>rejectionRecord_(s,{...v,actor:sender}));check(returnCorrection_(s,v).reason===v.reason);
+ const next=sandboxAction(s,'rejectApplication',v).state;check(next.applications[0].status==='REJECTED');check(next.ledger.length===0&&next.loans.length===0);check(s.applications[0].status==='PENDING');
+ console.log('REVIEW ONLY ROUTING TESTS PASSED: '+n);return n;
 }
