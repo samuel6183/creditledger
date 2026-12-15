@@ -6,7 +6,7 @@ function journalSheet_(){
  const s=SpreadsheetApp.openById(id);
  let t=s.getSheetByName('CommandJournal');
  if(!t){t=s.insertSheet('CommandJournal');t.appendRow(['request_id','utc_timestamp','action','input_json']);t.setFrozenRows(1);}
- const actorHeader=t.getRange(1,5);const value=actorHeader.getValue();if(value&&value!=='actor_email')throw Error('Actor column conflict');if(!value)actorHeader.setValue('actor_email');return t;
+ return t;
 }
 function replayJournal_(rows,makers){
  let state=newSandbox();const seen=new Set();
@@ -14,8 +14,7 @@ function replayJournal_(rows,makers){
  return state;
 }
 function journalRows_(t){
- if(JSON.stringify(t.getRange(1,1,1,4).getValues()[0])!==JSON.stringify(['request_id','utc_timestamp','action','input_json']))throw Error('Journal schema mismatch');
- return t.getLastRow()>1?t.getRange(2,1,t.getLastRow()-1,5).getValues():[];
+ const count=t.getLastRow();if(count<1)throw Error('Journal schema missing');const all=t.getRange(1,1,count,5).getValues(),header=all.shift();if(JSON.stringify(header.slice(0,4))!==JSON.stringify(['request_id','utc_timestamp','action','input_json']))throw Error('Journal schema mismatch');if(header[4]&&header[4]!=='actor_email')throw Error('Actor column conflict');if(!header[4])t.getRange(1,5).setValue('actor_email');return all;
 }
 function journalCommand_(rows,requestId,action,input){
  if(typeof requestId!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{7,79}$/.test(requestId))throw Error('Invalid request ID');
