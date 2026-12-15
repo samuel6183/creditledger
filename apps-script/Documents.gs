@@ -31,7 +31,7 @@ function validateDocument_(name,mime,bytes){
 }
 function listDocuments(customerId){
  requirePermission_(actor_(),'documents.read');const lock=LockService.getScriptLock();lock.waitLock(30000);
- try{const {t}=documentContext_();return documentRows_(t).filter(r=>!customerId||r[1]===customerId).map(r=>({id:r[0],customerId:r[1],loanId:r[2],category:r[3],name:r[4],mime:r[5],bytes:r[6],uploaded:String(r[8]),url:'https://drive.google.com/open?id='+encodeURIComponent(r[7])}));}finally{lock.releaseLock();}
+ try{const {t}=documentContext_();return documentRows_(t).filter(r=>!customerId||r[1]===customerId).map(r=>({id:r[0],customerId:r[1],loanId:r[2],category:r[3],name:r[4],mime:r[5],bytes:r[6],uploaded:String(r[8])}));}finally{lock.releaseLock();}
 }
 function uploadDocument(input){
  requirePermission_(actor_(),'documents.write');
@@ -70,3 +70,21 @@ function testDocumentValidation(){
  for(const args of [['test.exe','application/pdf',[37,80,68,70,45]],['test.pdf','application/pdf',[1,2,3]],['=test.pdf','application/pdf',[37,80,68,70,45]]]){let rejected=false;try{validateDocument_(...args)}catch(e){rejected=true}if(!rejected)throw Error('Invalid document accepted');ok++;}
  console.log('DOCUMENT VALIDATION PASSED: '+ok);return ok;
 }
+
+ // Confidential downloads via authenticated RPC; never grant Drive sharing.
+ function documentDownloadRecord_(rows,id,customerId){if(typeof id!=='string'||!/^doc-[A-Za-z0-9_-]{8,100}$/.test(id)||typeof customerId!=='string'||!/^C[1-9][0-9]*$/.test(customerId))throw Error('Invalid document selection');const matches=rows.filter(r=>r[0]===id);if(matches.length!==1||matches[0][1]!==customerId)throw Error('Document not found');return matches[0];}
+ function downloadCustomerDocument(id,customerId){
+ const lock=LockService.getScriptLock();lock.waitLock(30000);try{
+ const actor=actor_();requirePermission_(actor,'documents.read');requirePermission_(actor,'customers.read');
+ if(storageEnvironment_().mode!=='TEST')throw Error('Document download pilot is TEST only');
+ const {root,t}=documentContext_(),r=documentDownloadRecord_(documentRows_(t),id,customerId);
+ const file=DriveApp.getFileById(r[7]);assertPrivateDatabase_(r[7]);const parents=file.getParents();let valid=false;
+ while(parents.hasNext()){const parent=parents.next();if(parent.getName()!==customerId)continue;assertPrivateDocumentFolder_(parent);const ancestors=parent.getParents();while(ancestors.hasNext())if(ancestors.next().getId()===root.getId())valid=true;}
+ if(!valid)throw Error('Document outside customer vault');const bytes=file.getBlob().getBytes();validateDocument_(r[4],r[5],bytes);
+ const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+ if(bytes.length!==Number(r[6])||hash!==r[9])throw Error('Document integrity check failed');
+ console.log(JSON.stringify({event:'DOCUMENT_DOWNLOAD',actor:actor.email,documentId:id,customerId,utc:new Date().toISOString()}));
+ return {name:r[4],mime:r[5],base64:Utilities.base64Encode(bytes)};
+ }finally{lock.releaseLock();}
+ }
+ function testDocumentDownloadControls(){requireOwner_();let n=0;const check=x=>{if(!x)throw Error('Download control '+(n+1));n++},deny=f=>{let b=false;try{f()}catch(e){b=true}check(b)};const row=['doc-fixture001','C1','','Other','test.pdf','application/pdf',6,'privatefile','2026-01-01','hash'];check(documentDownloadRecord_([row],row[0],'C1')===row);deny(()=>documentDownloadRecord_([row],row[0],'C2'));deny(()=>documentDownloadRecord_([row,row],row[0],'C1'));deny(()=>documentDownloadRecord_([row],'privatefile','C1'));deny(()=>documentDownloadRecord_([],row[0],'C1'));deny(()=>documentDownloadRecord_([row],row[0],'../C1'));console.log('DOCUMENT DOWNLOAD CONTROLS PASSED: '+n);return n;}
