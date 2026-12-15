@@ -47,3 +47,35 @@ function benchmarkCreditLedger(){
  const result={customers:1000,activeLoans:500,journalRows:rows.length,payments,fixtureMs,replayMs,reportMs,retryMs,serializedStateCharacters:JSON.stringify(replayed).length,passed:passed.length,checks:passed,scope:'In-memory only; not a concurrent RPC or Sheets latency test'};
  console.log('CAPACITY RESULT: '+JSON.stringify(result));return result;
  }
+
+ // Owner-run isolated security and serialized interleaving regression; no real accounts or sheet writes.
+ function testEmployeeOperationalSafety(){
+ requireOwner_();if(storageEnvironment_().mode!=='TEST')throw Error('TEST environment required');
+ let n=0;const check=(v,label)=>{if(!v)throw Error('Operational safety: '+label);n++},deny=(f,label)=>{let rejected=false;try{f()}catch(e){rejected=true}check(rejected,label)};
+ const owner='owner@example.invalid',maker='maker@example.invalid',approver='approver@example.invalid',cashier='cashier@example.invalid';
+ const users={};for(const [email,role] of [[maker,'Loan officer'],[approver,'Credit approver'],[cashier,'Cashier']])users[email]={active:true,role,permissions:ACCESS_ROLES[role].slice(),limitCents:200000,oauthSubject:'fixture-'+role};
+ const m=resolveAccess_(maker,owner,users,true),a=resolveAccess_(approver,owner,users,true),c=resolveAccess_(cashier,owner,users,true);
+ const rows=[];function post(id,actor,action,input){const makers=Object.create(null),state=replayJournal_(rows,makers);accessPolicy_(actor,action,input,state,makers);const r=journalCommand_(rows,id,action,input);if(!r.duplicate)rows.push([id,'2026-01-01T09:00:00Z',action,r.json,actor.email]);return r;}
+ const admin=resolveAccess_(owner,owner,users,false);
+ const p=post('fixture_001',admin,'product',{name:'Safety fixture',category:'microloan',rate:0,periods:2,frequency:12,method:'flat'}).result;
+ const x=post('fixture_002',m,'customer',{name:'Synthetic A'}).result,y=post('fixture_003',m,'customer',{name:'Synthetic B'}).result;check(x.id!==y.id,'unique customer IDs');
+ const app=post('fixture_004',m,'apply',{customerId:x.id,productId:p.id,principal:100000}).result;
+ deny(()=>post('fixture_005',m,'approve',{id:app.id}),'officer cannot approve');
+ deny(()=>post('fixture_005',a,'disburse',{id:app.id}),'approver cannot disburse');
+ deny(()=>post('fixture_005',c,'disburse',{id:app.id}),'pending cannot disburse');
+ deny(()=>accessPolicy_({...m,permissions:['loans.approve'],limitCents:200000},'approve',{id:app.id},replayJournal_(rows),{[app.id]:maker}),'maker cannot approve own');
+ post('fixture_005',a,'approve',{id:app.id});const loan=post('fixture_006',c,'disburse',{id:app.id}).result;
+ deny(()=>post('fixture_007',c,'disburse',{id:app.id}),'second disbursement');
+ const payment={loanId:loan.id,amount:50000,reference:'SAFETY-PAYMENT'};
+ post('fixture_007',c,'repay',payment);check(post('fixture_007',c,'repay',payment).duplicate,'retry idempotency');
+ deny(()=>post('fixture_007',c,'repay',{...payment,amount:1}),'changed retry');
+ deny(()=>post('fixture_008',c,'repay',payment),'duplicate reference');
+ deny(()=>post('fixture_008',m,'repay',{...payment,reference:'OTHER'}),'officer cannot collect');
+ const state=replayJournal_(rows),view=scopedState_(m,state);check(state.payments.length===1&&state.loans.length===1,'exactly one financial event');check(view.ledger.length===0&&view.payments.length===0&&view.audit.length===0,'restricted financial view');
+ const report=financialReport_(state);check(report.debit===report.credit&&report.principalDifference===0&&report.equityDifference===0,'ledger integrity');
+ const issued=1000,session={email:maker,sub:users[maker].oauthSubject,issued,expires:issued+EMPLOYEE_SESSION_MS};
+ check(employeeSessionPolicy_(session,session.expires-1,owner,users,true).email===maker,'valid until nine hours');deny(()=>employeeSessionPolicy_(session,session.expires,owner,users,true),'nine hour expiry');
+ const temporary={...session,auth:'temporary',sub:'credential-v1'};check(employeeSessionPolicy_(temporary,issued,owner,users,true,{version:'credential-v1'}).email===maker,'temporary credential valid');deny(()=>employeeSessionPolicy_(temporary,issued,owner,users,true,{version:'credential-v2'}),'rotated credential revoked');
+ users[maker].active=false;deny(()=>employeeSessionPolicy_(session,issued,owner,users,true),'disabled employee revoked');
+ const result={passed:n,scope:'Serialized synthetic operations and permission checks; not concurrent network requests',existingRecordsChanged:false};console.log('EMPLOYEE SAFETY RESULT: '+JSON.stringify(result));return result;
+ }
