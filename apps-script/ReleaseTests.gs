@@ -28,7 +28,7 @@ function benchmarkCreditLedger(){
  requireOwner_();if(storageEnvironment_().mode!=='TEST')throw Error('TEST environment required');
  const started=Date.now(),rows=[];let state=newSandbox();
  const append=(action,input)=>{const next=sandboxAction(state,action,input,true);state=next.state;rows.push(['capacity_'+String(rows.length+1).padStart(8,'0'),'2026-01-01T09:00:00Z',action,JSON.stringify(input),'fixture@example.invalid']);return next.result;};
- append('capital',{amount:1000000000,reference:'CAPACITY-CAPITAL'});
+ append('capital',{amount:1000000000,reference:'CAPACITY-CAPITAL',notes:'Synthetic opening capital for capacity benchmark'});
  const product=append('product',{name:'Capacity fixture',category:'microloan',rate:12,periods:24,frequency:12,method:'flat'});
  for(let i=0;i<1000;i++)append('customer',{name:'Synthetic customer '+(i+1)});
  for(let i=0;i<500;i++){const a=append('apply',{customerId:'C'+(i+1),productId:product.id,principal:1200000});append('approve',{id:a.id});append('disburse',{id:a.id});}
