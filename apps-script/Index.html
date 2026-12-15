@@ -8,7 +8,7 @@
 const $=id=>document.getElementById(id), fmt=n=>(n/100).toLocaleString('en-KE',{style:'currency',currency:'KES'}), sum=(a,f)=>a.reduce((v,x)=>v+f(x),0);
 let state=null,page='Overview',busy=false,pending=null,profile=null,workspaceCustomer=null,workspaceLoan=null,workspaceQuery='';
 const can=p=>profile&&profile.permissions.includes(p);
-const pages=['Overview','To Do','Account workspace','Customers','Documents','M-Pesa analysis','Products','Applications','Loans','Collections','Assets','Payments','Accounting','Reports','Audit','Loan calculator','User management','Company settings'];
+const pages=['Overview','To Do','Account workspace','Customers','Documents','Credit assessment','Products','Applications','Loans','Collections','Assets','Payments','Accounting','Reports','Audit','Loan calculator','User management','Company settings'];
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 function msg(t,err=false){$('message').textContent=t;$('message').className=err?'error':'ok'}
 const employeeMode=document.body.dataset.employee==='1';
@@ -134,7 +134,7 @@ case 'Account workspace':accountWorkspace();break;
 case 'To Do':approvalTodo();break;
 case 'Customers':form(section('Register fictional customer'),profileFields({}),'Register',v=>write('customer',{...v,feePolicy:1,profileVersion:1}));table(section('Customer register'),['Customer ID','Name','ID / passport','Phone','Registration fee','Fee action','Workspace'],state.customers.map(c=>[c.id,c.name,c.identity||'Not captured',c.phone||'Not captured',feeStatus('registration',c),feeButton('registration',c),openAccountButton(c.id)]));break;
 case 'Documents':documentView();break;
-case 'M-Pesa analysis':mpesaView();break;
+case 'Credit assessment':mpesaView();break;
 case 'User management':userManagement();break;
 case 'Company settings':companySettingsView_();break;
 case 'Products':form(section('Configure loan product'),[field('name','Product name'),field('category','Category','select',{options:[['microloan','Microloan'],['asset','Asset financing']]}),field('rate','Annual nominal rate (%)','number',{min:0,max:100,step:'0.01',value:12}),field('periods','Instalments','number',{min:1,max:1200,step:1,value:12}),field('frequency','Frequency','select',{options:[['12','Monthly'],['52','Weekly'],['365','Daily']]}),field('method','Interest method','select',{options:[['flat','Flat'],['reducing','Reducing balance']]})],'Create product',v=>write('product',{...v,rate:Number(v.rate),periods:Number(v.periods),frequency:Number(v.frequency)}));table(section('Product catalogue'),['ID','Name','Category','Rate %','Periods','Frequency','Method'],state.products.map(p=>[p.id,p.name,p.category,p.rate,p.periods,p.frequency,p.method]));break;
@@ -209,7 +209,7 @@ function appraisalButton(a){
  panel.append(el('h3','Customer and application'));
  table(panel,['Field','Value'],[['Customer',r.customer.id+' — '+r.customer.name],['Application',r.application.id],['Status',r.application.status],['Product',r.product.name],['Category',r.product.category],['Requested principal',fmt(r.application.principal)],['Annual rate',r.product.rate+'%'],['Method',r.product.method],['Instalments',r.product.periods],['Payments per year',r.product.frequency],['Total interest',fmt(r.quotation.interest)],['Total repayment',fmt(r.quotation.total)],['Largest instalment',fmt(r.quotation.maxInstallment)]]);
  panel.append(el('h3','Affordability and M-Pesa analysis'),el('p',r.gate));
- if(r.assessment){const x=r.assessment,y=x.result;table(panel,['Field','Value'],[['Statement period',x.start+' to '+x.end],['Transactions',x.transactions],['Assessment date',x.created],['Assessment actor',x.actor],['Monthly classified income (unverified)',fmt(y.income)],['Monthly expenses',fmt(y.expense)],['Monthly existing debt',fmt(y.debt)],['Disposable income',fmt(y.disposable)],['Stressed monthly capacity',fmt(y.stress)],['Indicative principal',fmt(y.principal)],['Requested within capacity',x.fits?'Yes':'No'],['Policy',JSON.stringify(y.policy)],['Statement fingerprint',x.hash]]);}else panel.append(el('p','No assessment saved.'));
+ if(r.assessment){const x=r.assessment,y=x.result;table(panel,['Field','Value'],[['Statement period',x.start+' to '+x.end],['Assessment source',x.source==='MANUAL'?'Manual evidence review':'Transaction analysis'],['Transactions',x.transactions===null?'Not counted':x.transactions],['Manual evidence notes',x.manual?.notes||'—'],['Assessment date',x.created],['Assessment actor',x.actor],['Monthly income (officer-entered / unverified)',fmt(y.income)],['Monthly expenses',fmt(y.expense)],['Monthly existing debt',fmt(y.debt)],['Disposable income',fmt(y.disposable)],['Stressed monthly capacity',fmt(y.stress)],['Indicative principal',fmt(y.principal)],['Requested within capacity',x.fits?'Yes':'No'],['Policy',JSON.stringify(y.policy)],['Statement fingerprint',x.hash]]);}else panel.append(el('p','No assessment saved.'));
  panel.append(el('h3','Existing internal exposure'),el('p','Outstanding principal: '+fmt(r.totalOutstanding)));
  table(panel,['Loan','Principal outstanding','Contract outstanding'],r.exposure.map(x=>[x.id,fmt(x.principalOutstanding),fmt(x.contractOutstanding)]));
  panel.append(el('h3','Other pending or approved applications'));table(panel,['Application','Requested','Status'],r.otherPending.map(x=>[x.id,fmt(x.principal),x.status]));
@@ -246,7 +246,7 @@ function assessmentHistoryButton(a){
  if(!a.assessmentHistory?.length)return '—';
  const b=el('button','View ('+a.assessmentHistory.length+')','secondary');b.onclick=()=>{
  $('view').querySelector('#assessmentHistory')?.remove();const panel=section('Assessment history — '+a.id);panel.id='assessmentHistory';
- a.assessmentHistory.slice().reverse().forEach(r=>{panel.append(el('h3',r.created+' — '+(r.fits?'Within capacity':'Above capacity')),el('p','Statement '+r.start+' to '+r.end+' | '+r.transactions+' transactions | '+r.actor));
+ a.assessmentHistory.slice().reverse().forEach(r=>{panel.append(el('h3',r.created+' — '+(r.fits?'Within capacity':'Above capacity')),el('p','Statement '+r.start+' to '+r.end+' | '+(r.source==='MANUAL'?'Manual evidence review':r.transactions+' transactions')+' | '+r.actor));
  table(panel,['Metric','Value'],[['Requested',fmt(r.requested)],['Indicative principal',fmt(r.result.principal)],['Monthly income (unverified)',fmt(r.result.income)],['Monthly expenses',fmt(r.result.expense)],['Existing debt',fmt(r.result.debt)],['Stressed capacity',fmt(r.result.stress)],['Policy',JSON.stringify(r.result.policy)],['Engine version',r.result.version]]);r.result.warnings.forEach(w=>panel.append(el('p',w,'muted')));});panel.scrollIntoView({behavior:'smooth'});
  };return b;
 }
@@ -317,52 +317,32 @@ const status=el('div',undefined,'notice'),editor=el('div'),actions=el('div'),bot
 }catch(e){msg('PDF import failed: '+(e.message||String(e)),true)}finally{pw.value='';if(task)try{await task.destroy()}catch(e){}toggle(false);workflow.sync()}}}
 
 function mpesaView(){
- const s=section('M-Pesa statement analysis • fictional data only'),out=el('div');
- if(!can('applications.write')||!state.customers.length){s.append(el('p','Register a fictional customer first.'));return}
- s.append(el('p','Import a fictional text PDF or enter normalized transactions. Suggested categories require review. No automatic approval.','muted'));
- let mode='pdf',accepted=false,verifiedSummary={};const controls=el('div'),manual=el('details'),manualSummary=el('summary','Advanced options — manual statement entry');manual.append(manualSummary);s.append(controls);const f=form(controls,[field('customerId','Customer','select',{options:opts(state.customers,c=>c.id+' — '+c.name)}),field('start','Statement start','date'),field('end','Statement end','date'),field('opening','Opening balance (KES)','number',{step:'.01'}),field('closing','Closing balance (KES)','number',{step:'.01'})],'Analyze fictional statement',async v=>{
- v={...v,...verifiedSummary};if(mode==='pdf'&&!accepted){msg('Extract, reconcile and confirm the PDF first',true);return}if(!area.value.trim()){msg('No transactions to analyze',true);return}toggle(true);out.replaceChildren();try{const r=await rpc('analyzeMpesaStatement',[{...v,tsv:area.value,synthetic:true}]);
- out.append(el('h3','Reconciled • review required'),el('p','Customer '+r.customerId+' | '+r.transactions+' transactions'));
- table(out,['Metric','KES'],Object.entries(r.totals).map(([k,n])=>[k,fmt(n)]));
- table(out,['Month','Inflows','Outflows','Income (unverified)','Loan repayments','Net cash flow'],r.monthly.map(m=>[m.month,fmt(m.inflow),fmt(m.outflow),fmt(m.income),fmt(m.loanRepayments),fmt(m.net)]));
- r.warnings.forEach(w=>out.append(el('p',w,'muted')));msg('Analysis completed; no lending decision made');
- const snapshot={...v,tsv:area.value,synthetic:true};
- const panel=el('section'),result=el('div');panel.append(el('h3','Affordability assessment'),el('p','Synthetic only. Select a configured product. At least three full calendar months are required. Additional obligations must exclude amounts already counted in the statement.','muted'));out.append(panel);
- if(!state.products.length){panel.append(el('p','Configure a loan product first.'));return}
- form(panel,[field('productId','Loan product','select',{options:opts(state.products,p=>p.name)}),field('expenses','Additional monthly expenses (KES)','number',{min:0,step:'.01',value:0}),field('debt','Additional monthly debt (KES)','number',{min:0,step:'.01',value:0}),field('dti','Debt service limit (%)','number',{min:1,max:100,step:1,value:40}),field('buffer','Income safety buffer (%)','number',{min:0,max:100,step:1,value:20}),field('stress','Income reduction stress (%)','number',{min:0,max:99,step:1,value:20})],'Assess affordability',async q=>{
- toggle(true);result.replaceChildren();try{
- const a=await rpc('assessMpesaAffordability',[{synthetic:true,customerId:snapshot.customerId,productId:q.productId,statement:snapshot,policy:{dti:Number(q.dti),buffer:Number(q.buffer),stress:Number(q.stress)},extra:{expenses:cents(q.expenses),debt:cents(q.debt)}}]);
- result.append(el('h3','Indicative assessment • manual review required'),el('p','Customer '+a.customerId+' | Product '+a.productId+' | '+a.months+' months'));
- table(result,['Metric','Value'],[['Monthly classified income (unverified)',fmt(a.income)],['Monthly expenses',fmt(a.expense)],['Existing debt repayments',fmt(a.debt)],['Disposable income',fmt(a.disposable)],['Existing debt-service ratio',a.dti===null?'N/A':(a.dti*100).toFixed(1)+'%'],['Base monthly capacity',fmt(a.base)],['Stressed monthly capacity',fmt(a.stress)],['Conservative monthly capacity',fmt(a.monthlyCap)],['Per-instalment limit',fmt(a.periodCap)],['Indicative principal',fmt(a.principal)]]);
- a.warnings.forEach(w=>result.append(el('p',w,'muted')));msg('Assessment calculated; no approval or disbursement');
- const eligible=state.applications.filter(x=>x.customerId===snapshot.customerId&&x.productId===q.productId&&x.status==='PENDING');
- if(!eligible.length){result.append(el('p','Submit a matching pending application before saving an assessment.'));return}
- result.append(el('p','Saved records are recalculated on the server using fixed policy 40% debt service, 20% buffer and 20% stress. Preview policy changes are not saved.','muted'));
- const saveBox=el('div');result.append(saveBox);
- form(saveBox,[field('applicationId','Pending application','select',{options:opts(eligible,x=>x.id+' — '+fmt(x.principal))})],'Save assessment to application',async z=>{
- if(busy)return;const payload={synthetic:true,applicationId:z.applicationId,customerId:snapshot.customerId,statement:snapshot,extra:{expenses:cents(q.expenses),debt:cents(q.debt)}};
- const signature=JSON.stringify(payload);
- if(assessmentPending&&assessmentPending.signature!==signature){msg('Previous assessment save unresolved. Retry the same input.',true);return}
+ const host=section('Manual credit assessment — TEST only'),out=el('div');
+ host.append(el('p','Upload the original fictional M-Pesa statement under Documents. Review it manually, exclude transfers and loan proceeds from income, and enter average monthly amounts. Automatic PDF analysis is disabled until validated.','muted'));
+ const docs=el('button','Open customer documents','secondary');docs.onclick=()=>{if(!busy){page='Documents';render()}};if(can('documents.read'))host.append(docs);
+ const eligible=state.applications.filter(a=>a.status==='PENDING');if(!eligible.length){host.append(el('p','Create a pending loan application first.'));return}
+ const f=form(host,[field('applicationId','Pending loan application','select',{options:opts(eligible,a=>a.id+' — '+customer(a.customerId)+' — '+fmt(a.principal))}),field('start','Statement start (first day of month)','date'),field('end','Statement end (last day of month)','date'),field('income','Average monthly verified income (KES)','number',{min:0,step:'.01'}),field('expenses','Average monthly living/business expenses (KES)','number',{min:0,step:'.01'}),field('debt','Existing monthly loan repayments (KES)','number',{min:0,step:'.01',value:0}),field('other','Other monthly obligations not already counted (KES)','number',{min:0,step:'.01',value:0})],'Calculate and save assessment',async v=>{
+ if(busy)return;const app=eligible.find(a=>a.id===v.applicationId);if(!app)return;
+ if(!reviewed.checked||notes.value.trim().length<10){msg('Confirm review of original evidence and enter calculation notes',true);return}
+ const payload={synthetic:true,applicationId:app.id,customerId:app.customerId,manual:{start:v.start,end:v.end,income:cents(v.income),expenses:cents(v.expenses),debt:cents(v.debt),other:cents(v.other),notes:notes.value.trim(),reviewed:true}};
+ const signature=JSON.stringify(payload);if(assessmentPending&&assessmentPending.signature!==signature){msg('Previous assessment save unresolved. Retry the same input.',true);return}
+ if(!confirm('Save this manual assessment for '+app.id+'? Independent approval is still required.'))return;
  if(!assessmentPending)assessmentPending={signature,id:crypto.randomUUID?crypto.randomUUID():'assess-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
- toggle(true);try{const saved=await rpc('saveApplicationAssessment',[assessmentPending.id,payload]);assessmentPending=null;state=await rpc('loadSandboxState');result.append(el('p','Saved for '+saved.record.applicationId+' — '+(saved.record.fits?'within indicative capacity':'above indicative capacity')));msg('Assessment saved; independent approval still required')}catch(e){msg(e.message,true)}finally{toggle(false)}
- });
+ toggle(true);out.replaceChildren();try{const saved=await rpc('saveApplicationAssessment',[assessmentPending.id,payload]);assessmentPending=null;const r=saved.record,y=r.result;
+ out.append(el('h3','Saved manual assessment — '+r.applicationId),el('p',r.fits?'Within indicative repayment capacity':'Above indicative repayment capacity'));
+ table(out,['Metric','Value'],[['Statement period',r.start+' to '+r.end],['Months reviewed',y.months],['Requested principal',fmt(r.requested)],['Monthly income',fmt(y.income)],['Monthly expenses and other obligations',fmt(y.expense)],['Existing debt',fmt(y.debt)],['Disposable income',fmt(y.disposable)],['Stressed monthly repayment capacity',fmt(y.monthlyCap)],['Indicative principal',fmt(y.principal)]]);
+ y.warnings.forEach(w=>out.append(el('p',w,'muted')));out.append(el('p','Assessment notes: '+r.manual.notes));msg('Assessment saved; independent approval required');
+ try{state=await rpc('loadSandboxState')}catch(e){msg('Assessment saved. Refresh to see it in Applications.',true)}
+ const back=el('button','Open applications','secondary');back.onclick=()=>{if(!busy){page='Applications';render()}};out.append(back);
  }catch(e){msg(e.message,true)}finally{toggle(false)}
- });panel.append(result);
- }catch(e){msg(e.message,true)}finally{toggle(false)}
  });
- const l=el('label','Normalized TSV (synthetic only)'),area=el('textarea');area.rows=9;area.style.cssText='width:100%;font:12px monospace;padding:10px';area.value='';l.append(area);manual.append(l);
- const submit=f.querySelector('button[type=submit]'),customerField=f.elements.customerId.closest('label');controls.prepend(customerField);
- // Keep customer selection associated with the form for FormData.
- f.prepend(customerField);const hiddenFields=['start','end','opening','closing'];const modeLabel=el('label','Input method'),modeSelect=el('select');for(const [value,label] of [['pdf','PDF upload (recommended)'],['manual','Manual entry (advanced)']]){const option=el('option',label);option.value=value;modeSelect.append(option)}modeLabel.append(modeSelect);s.prepend(modeLabel);
- const workflow={reset(){accepted=false;verifiedSummary={};area.value='';for(const k of hiddenFields)f.elements[k].value='';out.replaceChildren();this.sync()},accept(summary){accepted=true;verifiedSummary=summary;this.sync()},sync(){const isPdf=mode==='pdf';for(const k of hiddenFields){f.elements[k].closest('label').hidden=isPdf;f.elements[k].closest('label').style.display=isPdf?'none':'';}submit.hidden=isPdf;submit.style.display=isPdf?'none':'';manual.hidden=isPdf;manual.style.display=isPdf?'none':'';submit.disabled=isPdf&&!accepted;modeSelect.disabled=busy;}};
- modeSelect.onchange=()=>{mode=modeSelect.value;workflow.reset();manual.open=mode==='manual';pdfHost.hidden=mode==='manual';workflow.sync()};f.elements.customerId.onchange=()=>{out.replaceChildren();};const pdfHost=el('div');s.append(pdfHost,manual,out);pdfImportPanel(pdfHost,area,f,out,workflow);workflow.sync();
-
+ const label=el('label','Evidence and calculation notes (10–1000 characters)'),notes=el('textarea');notes.rows=4;notes.maxLength=1000;notes.required=true;label.append(notes);const reviewLabel=el('label','I reviewed the original evidence and excluded double-counted obligations.'),reviewed=el('input');reviewed.type='checkbox';reviewed.required=true;reviewed.style.width='auto';reviewLabel.prepend(reviewed);const submit=f.querySelector('button[type=submit]');f.insertBefore(label,submit);f.insertBefore(reviewLabel,submit);host.append(out);
 }
 
 function statement(l){$('view').querySelector('#statement')?.remove();const s=section('Loan statement '+l.id);s.id='statement';s.append(el('p',customer(l.customerId)+' • Contract balance '+fmt(due(l))));table(s,['Period','Principal','Interest','Instalment','Paid','Remaining'],l.schedule.map(r=>[r.period,fmt(r.principalCents),fmt(r.interestCents),fmt(r.totalCents),fmt(r.paidPrincipal+r.paidInterest),fmt(r.totalCents-r.paidPrincipal-r.paidInterest)]));s.scrollIntoView({behavior:'smooth'})}
 function buildNav(){
  const map={'To Do':'applications.read',Customers:'customers.read',Products:'products.read',Applications:'applications.read',Loans:'loans.read',Assets:'assets.read',Payments:'payments.read',Accounting:'accounting.read',Audit:'audit.read','User management':'users.manage'};
- const visible=pages.filter(p=>p==='Overview'||p==='Loan calculator'||(p==='Documents'?can('documents.read'):p==='M-Pesa analysis'?can('applications.write'):p==='Account workspace'?can('customers.read'):['Collections','Reports','Company settings'].includes(p)?profile.owner:can(map[p])));
+ const visible=pages.filter(p=>p==='Overview'||p==='Loan calculator'||(p==='Documents'?can('documents.read'):p==='Credit assessment'?can('applications.write'):p==='Account workspace'?can('customers.read'):['Collections','Reports','Company settings'].includes(p)?profile.owner:can(map[p])));
  if(!visible.includes(page))page='Overview';
  $('nav').replaceChildren();
  visible.forEach(p=>{const b=el('button',p);b.onclick=()=>{page=p;render()};$('nav').append(b)});
