@@ -12,13 +12,14 @@ function sandboxAction(state,action,input,internalReplay){
  case 'capital':
  case 'expense':{result=financeEntry_(s,input,action);s.financeEntries=(s.financeEntries||[]).concat([result]);const amount=result.amount;post(result.id,action==='capital'?[{account:'Cash',debit:amount,credit:0},{account:'Owner capital',debit:0,credit:amount}]:[{account:'Operating expense: '+result.category,debit:amount,credit:0},{account:'Cash',debit:0,credit:amount}]);break;}
  case 'customer': result={id:id(s.customers,'C'),name:name(input.name),...(input.profileVersion===1?customerProfile_(s,input):{}),...feeSnapshot_(input,'registration')};s.customers.push(result);break;
- case 'customerProfile':{const c=get(s.customers,input.id);Object.assign(c,customerProfile_(s,input));result=c;break;}
+ case 'customerStatus':{result=customerStatus_(s,input);break;}
+ case 'customerProfile':{const c=get(s.customers,input.id);if(c.customerStatus==='DELETED')throw Error('Restore customer before editing');Object.assign(c,customerProfile_(s,input));result=c;break;}
  case 'product':
  if(!['microloan','asset'].includes(input.category))throw Error('Invalid category');
  quoteLoan(100000,input.rate,input.periods,input.frequency,input.method);
  result={id:id(s.products,'P'),name:name(input.name),category:input.category,rate:input.rate,periods:input.periods,frequency:input.frequency,method:input.method};s.products.push(result);break;
  case 'apply':{
- get(s.customers,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
+ requireActiveCustomer_(s,input.customerId);const p=get(s.products,input.productId);const principal=money(input.principal);
  let asset=null;if(p.category==='asset'){const cost=money(input.cost);const deposit=input.deposit;if(!Number.isSafeInteger(deposit)||deposit<0||cost-deposit!==principal)throw Error('Asset cost less deposit must equal financing');asset={description:name(input.description),cost,deposit};}
  result={id:id(s.applications,'A'),customerId:input.customerId,productId:p.id,principal,asset,status:'PENDING',...(input.routingPolicy===1?{routingPolicy:1}:{}),...(input.partyPolicy===1?{partyPolicy:1}:{}),...feeSnapshot_(input,'processing')};s.applications.push(result);break;}
  case 'applicationParties':{const a=get(s.applications,input.applicationId);a.parties=applicationParties_(s,input);result={id:a.id};break;}
@@ -40,7 +41,7 @@ function sandboxAction(state,action,input,internalReplay){
  post(result.id,lines);break;}
  case 'followUp':{result=followUpRecord_(s,input);s.followUps=(s.followUps||[]).concat([result]);break;}
  case 'cancelRequest':return {state:s,result:{id:'cancelled'}};
- case 'fee':{result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
+ case 'fee':{if(input.kind==='registration')requireActiveCustomer_(s,input.targetId);result=feeReceipt_(s,input);s.fees=(s.fees||[]).concat([result]);post(result.id,[{account:'Cash',debit:result.amount,credit:0},{account:result.kind==='registration'?'Registration fee income (sandbox cash basis)':'Processing fee income (sandbox cash basis)',debit:0,credit:result.amount}]);break;}
  case 'requestRestructure':{result=restructureRequest_(s,input);get(s.loans,input.loanId).restructurePending=result;break;}
  case 'decideRestructure':{result=restructureDecision_(s,input);break;}
  case 'requestWriteOff':{result=writeOffRequest_(s,input);get(s.loans,input.loanId).writeOffPending=result;break;}

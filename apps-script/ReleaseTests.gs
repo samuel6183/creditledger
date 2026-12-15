@@ -2,7 +2,7 @@
 // All regression and workload fixtures are in memory; no database or Drive writes.
 function testCreditLedgerRelease(){
  requireOwner_();
- const suites=[testQuote,testAccessControl,testDocumentValidation,testMpesaAnalysis,testAffordability,testApplicationAssessment,testCreditAppraisal,testCreditReview,testCollateral,testFeesV2,testDeductedFees,testRegistrationGate,testCollections,testFollowUps,testFinancialReport,testCustomerWorkspace,testApplicationParties,testApprovalRouting,testApprovalCorrections,testLoanRejection,testReleaseControls,testJournal,testCapitalExpenses,testEarlySettlement,testRestructuring,testWriteOff,testPenaltyManagement,testEnvironmentIsolation,testPaymentReversal];
+ const suites=[testQuote,testAccessControl,testDocumentValidation,testMpesaAnalysis,testAffordability,testApplicationAssessment,testCreditAppraisal,testCreditReview,testCollateral,testFeesV2,testDeductedFees,testRegistrationGate,testCollections,testFollowUps,testFinancialReport,testCustomerWorkspace,testCustomerStatus,testApplicationParties,testApprovalRouting,testApprovalCorrections,testLoanRejection,testReleaseControls,testJournal,testCapitalExpenses,testEarlySettlement,testRestructuring,testWriteOff,testPenaltyManagement,testEnvironmentIsolation,testPaymentReversal];
  const results=[];for(const fn of suites){const start=Date.now();try{results.push({suite:fn.name,passed:true,result:fn(),ms:Date.now()-start});}catch(e){results.push({suite:fn.name,passed:false,error:String(e.message||e),ms:Date.now()-start});}}
  console.log(JSON.stringify(results));if(results.some(x=>!x.passed))throw Error('Release regression failed; see execution log');
  return {passed:results.length,total:results.length,results};

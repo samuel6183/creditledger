@@ -35,7 +35,7 @@ function listDocuments(customerId){
  requirePermission_(actor_(),'documents.read');const lock=LockService.getScriptLock();lock.waitLock(30000);
  try{const {t}=documentContext_();return documentRegisterView_(documentRows_(t),customerId);}finally{lock.releaseLock();}
 }
-function documentUploadTarget_(state,customerId,loanId,guarantorStatement){if(!state.customers.some(c=>c.id===customerId))throw Error('Customer not found');if(guarantorStatement){if(!state.applications.some(a=>a.id===loanId&&a.customerId===customerId&&a.asset&&a.status==='PENDING'&&a.parties?.length===2))throw Error('Select a pending asset application with recorded guarantors');}else if(loanId&&!state.loans.some(l=>l.id===loanId&&l.customerId===customerId))throw Error('Loan does not belong to customer');return true;}
+function documentUploadTarget_(state,customerId,loanId,guarantorStatement){requireActiveCustomer_(state,customerId);if(guarantorStatement){if(!state.applications.some(a=>a.id===loanId&&a.customerId===customerId&&a.asset&&a.status==='PENDING'&&a.parties?.length===2))throw Error('Select a pending asset application with recorded guarantors');}else if(loanId&&!state.loans.some(l=>l.id===loanId&&l.customerId===customerId))throw Error('Loan does not belong to customer');return true;}
 function uploadDocument(input){
  requirePermission_(actor_(),'documents.write');
  if(!input||!/^doc-[a-zA-Z0-9_-]{8,100}$/.test(input.id)||!DOCUMENT_TYPES.includes(input.category)||typeof input.base64!=='string'||input.base64.length>7000000)throw Error('Invalid upload request');

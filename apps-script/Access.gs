@@ -1,6 +1,6 @@
 // Development only. Multi-user access remains disabled until identity is verified.
 const ACCESS_PERMISSIONS=['customers.read','customers.write','products.read','products.write','applications.read','applications.write','loans.approve','loans.disburse','loans.read','payments.read','payments.write','assets.read','accounting.read','audit.read','documents.read','documents.write','users.manage'];
-const ACTION_PERMISSION={postPenalty:'users.manage',payPenalty:'users.manage',waivePenalty:'users.manage',requestWriteOff:'applications.write',decideWriteOff:'loans.approve',recoverWriteOff:'users.manage',requestRestructure:'applications.write',decideRestructure:'loans.approve',capital:'users.manage',expense:'users.manage',customer:'customers.write',customerProfile:'customers.write',applicationParties:'applications.write',assignApproval:'applications.write',returnCorrection:'loans.approve',rejectApplication:'loans.approve',voidTestApplication:'users.manage',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',earlySettlement:'users.manage',reverseRepayment:'users.manage',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
+const ACTION_PERMISSION={customerStatus:'users.manage',postPenalty:'users.manage',payPenalty:'users.manage',waivePenalty:'users.manage',requestWriteOff:'applications.write',decideWriteOff:'loans.approve',recoverWriteOff:'users.manage',requestRestructure:'applications.write',decideRestructure:'loans.approve',capital:'users.manage',expense:'users.manage',customer:'customers.write',customerProfile:'customers.write',applicationParties:'applications.write',assignApproval:'applications.write',returnCorrection:'loans.approve',rejectApplication:'loans.approve',voidTestApplication:'users.manage',product:'products.write',apply:'applications.write',approve:'loans.approve',disburse:'loans.disburse',earlySettlement:'users.manage',reverseRepayment:'users.manage',repay:'payments.write',fee:'payments.write',followUp:'loans.read'};
 const ACCESS_ROLES={
  'Loan officer':['customers.read','customers.write','products.read','applications.read','applications.write','loans.read','documents.read','documents.write'],
  'Credit approver':['customers.read','products.read','applications.read','loans.read','loans.approve','documents.read'],
@@ -24,6 +24,7 @@ function accessPolicy_(actor,action,input,state,makers){
  const perm=Object.prototype.hasOwnProperty.call(ACTION_PERMISSION,action)&&ACTION_PERMISSION[action];
  if(!perm)throw Error('Unknown action');
  requirePermission_(actor,perm);
+ if(action==='customerStatus'&&!actor.owner)throw Error('Owner only');
  if(['requestRestructure','decideRestructure'].includes(action)){const l=state.loans.find(x=>x.id===input.loanId);if(!l)throw Error('Loan not found');if(action==='decideRestructure'&&input.decision==='approve'&&(!l.restructurePending||l.restructurePending.principal>actor.limitCents))throw Error('Approval limit exceeded');}
  if(action==='decideWriteOff'&&input.decision==='approve'){const l=state.loans.find(x=>x.id===input.loanId);if(!l?.writeOffPending||l.writeOffPending.principal>actor.limitCents)throw Error('Approval limit exceeded');}
  if(action==='approve'||action==='disburse'){
@@ -40,7 +41,7 @@ function accessPolicy_(actor,action,input,state,makers){
 }
 function scopedState_(actor,state){
  const can=p=>actor.permissions.includes(p);
- return {customers:can('customers.read')?state.customers:[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],fees:can('payments.read')?(state.fees||[]):[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
+ return {customers:can('customers.read')?state.customers.filter(c=>actor.owner||c.customerStatus!=='DELETED'):[],products:can('products.read')?state.products:[],applications:can('applications.read')?state.applications:[],loans:can('loans.read')?state.loans:[],assets:can('assets.read')?state.assets:[],payments:can('payments.read')?state.payments:[],fees:can('payments.read')?(state.fees||[]):[],ledger:can('accounting.read')?state.ledger:[],audit:can('audit.read')?state.audit:[]};
 }
 function actor_(){
  if(employeeActorContext_)return employeeSessionActor_(employeeActorContext_.email,employeeActorContext_.token);
