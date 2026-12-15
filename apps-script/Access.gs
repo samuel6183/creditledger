@@ -98,9 +98,9 @@ function saveAccessUser(input){
  if(!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||email===a.email||email.length>254)throw Error('Invalid employee email');
  if(!Object.prototype.hasOwnProperty.call(ACCESS_ROLES,input.role)||typeof input.active!=='boolean'||!Number.isSafeInteger(input.limitCents)||input.limitCents<0||input.limitCents>100000000000||!Array.isArray(input.permissions)||input.permissions.some(p=>!ACCESS_PERMISSIONS.includes(p)||p==='users.manage'))throw Error('Invalid employee settings');
  const p=PropertiesService.getScriptProperties(),users=JSON.parse(p.getProperty('ACCESS_USERS')||'{}');
- users[email]={...(users[email]?.oauthSubject?{oauthSubject:users[email].oauthSubject}:{}),role:input.role,active:input.active,limitCents:input.limitCents,permissions:[...new Set(input.permissions)]};
+ users[email]={...(users[email]?.oauthSubject?{oauthSubject:users[email].oauthSubject}:{}),...(users[email]?.name?{name:users[email].name}:{}),role:input.role,active:input.active,limitCents:input.limitCents,permissions:[...new Set(input.permissions)]};
  const json=JSON.stringify(users);if(json.length>8000)throw Error('Prototype user registry capacity exceeded');
- p.setProperty('ACCESS_USERS',json);p.deleteProperty('EMPLOYEE_SESSION:'+email);return {saved:true};
+ p.setProperty('ACCESS_USERS',json);p.deleteProperty('EMPLOYEE_SESSION:'+email);if(!input.active)p.deleteProperty('EMPLOYEE_INVITE:'+email);return {saved:true};
  }finally{lock.releaseLock();}
 }
 function testAccessControl(){
