@@ -1,5 +1,5 @@
 // Owner-only development analysis. Synthetic statements only; no lending decisions.
-const MPESA_VERSION='1.0.0';
+const MPESA_VERSION='1.1.0';
 function mpesaMoney_(v){
  if(typeof v!=='string'||! /^-?\d{1,12}(\.\d{1,2})?$/.test(v))throw Error('Invalid KES amount');
  const n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n))throw Error('Amount out of range');return n;
@@ -16,16 +16,17 @@ function mpesaAnalyze_(input){
  const lines=input.tsv.trim().split(/\r?\n/);
  if(lines.shift()!=='receipt\tdate\tpaid_in\twithdrawn\tbalance\tcategory')throw Error('Expected normalized TSV header');
  if(!lines.length||lines.length>10000)throw Error('Invalid transaction count');
- let previous=mpesaMoney_(input.opening),lastDate=start,seen=new Set(),months={},totals={inflow:0,outflow:0,income:0,loanProceeds:0,loanRepayments:0,unclassifiedIn:0,unclassifiedOut:0,transfersIn:0,transfersOut:0,expenses:0};
+ let previous=mpesaMoney_(input.opening),lastDate=start,seen=new Set(),receipts=new Map(),months={},totals={inflow:0,outflow:0,income:0,loanProceeds:0,loanRepayments:0,unclassifiedIn:0,unclassifiedOut:0,transfersIn:0,transfersOut:0,expenses:0};
  const empty=()=>Object.fromEntries(Object.keys(totals).map(k=>[k,0]));
  for(let d=new Date(start.slice(0,7)+'-01T00:00:00Z');d<=new Date(end+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1)){months[d.toISOString().slice(0,7)]=empty();}
  for(const [i,line] of lines.entries()){
  const fields=line.split('\t');if(fields.length!==6)throw Error('Invalid columns at row '+(i+2));
  const [receipt,date,paid,withdrawn,balance,category]=fields;mpesaDate_(date);
- if(!/^[A-Za-z0-9_-]{1,40}$/.test(receipt)||seen.has(receipt))throw Error('Invalid or duplicate receipt at row '+(i+2));
+ if(!/^[A-Za-z0-9_-]{1,40}$/.test(receipt))throw Error('Invalid receipt at row '+(i+2));
  if(date<lastDate||date<start||date>end)throw Error('Date outside period or unsorted');
- seen.add(receipt);lastDate=date;
+ lastDate=date;
  const a=mpesaMoney_(paid),b=mpesaMoney_(withdrawn),c=mpesaMoney_(balance);
+ const keyRow=JSON.stringify([receipt.toUpperCase(),date,a,b,c]);if(seen.has(keyRow))throw Error('Identical financial entry at row '+(i+2));seen.add(keyRow);const ref=receipt.toUpperCase();receipts.set(ref,(receipts.get(ref)||0)+1);
  if(a<0||b<0||(a>0)===(b>0)||previous+a-b!==c)throw Error('Balance reconciliation failed at row '+(i+2));
  previous=c;
  const key=a?({income:'income',loan:'loanProceeds',transfer:'transfersIn',unknown:'unclassifiedIn'}[category]):({expense:'expenses',loan:'loanRepayments',transfer:'transfersOut',unknown:'unclassifiedOut'}[category]);
@@ -35,7 +36,7 @@ function mpesaAnalyze_(input){
  }
  if(previous!==mpesaMoney_(input.closing))throw Error('Closing balance mismatch');
  const monthly=Object.keys(months).sort().map(month=>({month,...months[month],net:months[month].inflow-months[month].outflow}));
- return {version:MPESA_VERSION,start,end,transactions:seen.size,opening:mpesaMoney_(input.opening),closing:previous,totals:{...totals,net:totals.inflow-totals.outflow},monthly,classification:'Operator-supplied; unverified',status:'REVIEW_REQUIRED',warnings:['Synthetic development only','Reconciliation checks arithmetic, not authenticity or completeness','Categories require manual verification; transfers and loan proceeds are not income','No automated lending decision or affordability recommendation']};
+ return {version:MPESA_VERSION,start,end,transactions:seen.size,repeatedReceipts:[...receipts.values()].filter(n=>n>1).length,opening:mpesaMoney_(input.opening),closing:previous,totals:{...totals,net:totals.inflow-totals.outflow},monthly,classification:'Operator-supplied; unverified',status:'REVIEW_REQUIRED',warnings:[...([...receipts.values()].some(n=>n>1)?['Repeated receipt references retained; verify related entries against original statement']:[]),'Synthetic development only','Reconciliation checks arithmetic, not authenticity or completeness','Categories require manual verification; transfers and loan proceeds are not income','No automated lending decision or affordability recommendation']};
 }
 function analyzeMpesaStatement(input){
  const actor=actor_();requirePermission_(actor,'applications.write');
@@ -48,8 +49,10 @@ function testMpesaAnalysis(){
  const x={start:'2026-01-01',end:'2026-02-28',opening:'100',closing:'160',tsv:'receipt\tdate\tpaid_in\twithdrawn\tbalance\tcategory\nA1\t2026-01-01\t100\t0\t200\tincome\nA2\t2026-02-01\t0\t40\t160\texpense'};
  let count=0;const check=v=>{if(!v)throw Error('Assertion failed');count++};
  const r=mpesaAnalyze_(x);check(r.totals.income===10000);check(r.totals.outflow===4000);check(r.monthly.length===2);check(r.totals.net===6000);
- for(const bad of [{...x,closing:'161'},{...x,tsv:x.tsv.replace('A2','A1')},{...x,tsv:x.tsv.replace('160\texpense','161\texpense')},{...x,tsv:x.tsv.replace('income','expense')},{...x,start:'2026-02-30'}]){let rejected=false;try{mpesaAnalyze_(bad)}catch(e){rejected=true}check(rejected);}
+ for(const bad of [{...x,closing:'161'},{...x,tsv:x.tsv.replace('160\texpense','161\texpense')},{...x,tsv:x.tsv.replace('income','expense')},{...x,start:'2026-02-30'}]){let rejected=false;try{mpesaAnalyze_(bad)}catch(e){rejected=true}check(rejected);}
  check(mpesaAnalyze_({...x,tsv:x.tsv.replace('income','loan')}).totals.income===0);
  check(mpesaAnalyze_({...x,tsv:x.tsv.replace('income','unknown')}).totals.unclassifiedIn===10000);
+ const repeated=mpesaAnalyze_({...x,tsv:x.tsv.replace('A2','A1')});check(repeated.transactions===2);check(repeated.repeatedReceipts===1);check(repeated.totals.net===6000);
+ let denied=false;try{mpesaAnalyze_({...x,tsv:x.tsv+'\nA2\t2026-02-01\t0\t40\t160\texpense'})}catch(e){denied=/Identical financial entry/.test(e.message)}check(denied);
  console.log('MPESA ANALYSIS TESTS PASSED: '+count);return count;
 }
