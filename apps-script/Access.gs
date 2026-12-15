@@ -60,7 +60,31 @@ function setupAccessControl(){
  p.setProperty('EMPLOYEE_ACCESS_ENABLED','false');
  console.log('ACCESS CONTROL READY; employee access remains disabled');
 }
-function companyBrand_(props){const raw=String(props.getProperty('COMPANY_NAME')||'').trim(),name=/^[A-Za-z0-9][A-Za-z0-9 .&_-]{2,79}$/.test(raw)?raw:'CreditLedger';const theme=props.getProperty('COMPANY_THEME')||'navy';const palettes={navy:{sidebar:'#142c43',accent:'#1c7763'},forest:{sidebar:'#183e35',accent:'#216b4f'},slate:{sidebar:'#303c52',accent:'#435d85'},plum:{sidebar:'#493249',accent:'#765077'}};const colors=Object.prototype.hasOwnProperty.call(palettes,theme)?palettes[theme]:palettes.navy;return {name,...colors};}
+function companyBrand_(props){const raw=String(props.getProperty('COMPANY_NAME')||'').trim(),name=/^[A-Za-z0-9][A-Za-z0-9 .&_-]{2,79}$/.test(raw)?raw:'CreditLedger';const theme=props.getProperty('COMPANY_THEME')||'navy';const palettes={navy:{sidebar:'#142c43',accent:'#1c7763'},forest:{sidebar:'#183e35',accent:'#216b4f'},slate:{sidebar:'#303c52',accent:'#435d85'},plum:{sidebar:'#493249',accent:'#765077'}};const colors=Object.prototype.hasOwnProperty.call(palettes,theme)?palettes[theme]:palettes.navy;return {name,theme:Object.prototype.hasOwnProperty.call(palettes,theme)?theme:'navy',...colors,logo:companyLogo_(props.getProperty('COMPANY_LOGO')||'')};}
+// Small embedded raster logo only; no external URLs, SVG or Drive sharing.
+function companyLogo_(value){
+ if(!value)return '';
+ if(typeof value!=='string'||value.length>8000)return '';
+ const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+ if(!m||m[2].length%4!==0)return '';
+ try{const bytes=Utilities.base64Decode(m[2]);if(bytes.length>5900)return '';validateDocument_(m[1]==='png'?'logo.png':'logo.jpg','image/'+m[1],bytes);return value;}catch(e){return '';}
+}
+function companySettingsInput_(input){
+ if(!input||typeof input.name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9 .&_-]{2,79}$/.test(input.name.trim()))throw Error('Enter a valid company name');
+ if(!['navy','forest','slate','plum'].includes(input.theme))throw Error('Invalid company theme');
+ for(const k of ['registration','processing'])if(typeof input[k]!=='string'||!/^\d+(?:\.\d{1,2})?$/.test(input[k]))throw Error('Enter valid fee amounts');
+ const values={COMPANY_NAME:input.name.trim(),COMPANY_THEME:input.theme,REGISTRATION_FEE_KES:input.registration,PROCESSING_FEE_PERCENT:input.processing};
+ configuredFeeTerms_({getProperty:k=>values[k]??null});
+ if(input.logo!==undefined){if(typeof input.logo!=='string'||(input.logo&&!companyLogo_(input.logo)))throw Error('Logo must be a small PNG or JPEG (maximum 5.9 KB encoded image bytes)');values.COMPANY_LOGO=input.logo;}
+ return values;
+}
+function saveCompanySettings(input){
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const a=actor_();if(!a.owner||storageEnvironment_().mode!=='TEST')throw Error('Only the TEST installation owner may change settings');
+ const p=PropertiesService.getScriptProperties(),v=companySettingsInput_(input);p.setProperties(v);console.log(JSON.stringify({event:'COMPANY_SETTINGS_UPDATED',actor:a.email,utc:new Date().toISOString(),fields:Object.keys(v)}));return {company:companyBrand_(p),setup:setupWidgetStatus_(p,Date.now())};
+ }finally{lock.releaseLock();}
+}
+function testCompanySettingsControls(){requireOwner_();let n=0;const check=x=>{if(!x)throw Error('Company settings check '+(n+1));n++},deny=fn=>{let b=false;try{fn()}catch(e){b=true}check(b)};const base={name:'Example Finance',theme:'forest',registration:'750.25',processing:'2.5'};const v=companySettingsInput_(base);check(v.COMPANY_NAME==='Example Finance'&&v.REGISTRATION_FEE_KES==='750.25');check(v.COMPANY_THEME==='forest'&&v.PROCESSING_FEE_PERCENT==='2.5');check(!('COMPANY_LOGO' in v));check(companySettingsInput_({...base,logo:''}).COMPANY_LOGO==='');deny(()=>companySettingsInput_({...base,name:'<script>'}));deny(()=>companySettingsInput_({...base,theme:'evil'}));deny(()=>companySettingsInput_({...base,registration:'-1'}));deny(()=>companySettingsInput_({...base,processing:'11'}));deny(()=>companySettingsInput_({...base,logo:'https://example.com/logo.png'}));deny(()=>companySettingsInput_({...base,logo:'data:image/svg+xml;base64,AAAA'}));check(!('DATABASE_ID' in companySettingsInput_({...base,DATABASE_ID:'evil'})));check(companySettingsInput_({...base,registration:'0',processing:'0'}).REGISTRATION_FEE_KES==='0');console.log('COMPANY SETTINGS CONTROL TESTS PASSED: '+n);return n;}
 function setupWidgetStatus_(props,now){
  const users=JSON.parse(props.getProperty('ACCESS_USERS')||'{}'),terms=configuredFeeTerms_(props),last=props.getProperty('LAST_BACKUP_SUCCESS'),age=last?Date.parse(last):NaN;
  return {companyConfigured:!!props.getProperty('COMPANY_NAME'),registrationFee:terms.registration,processingBps:terms.processingBps,activeEmployees:Object.values(users).filter(u=>u.active===true).length,employeeAccess:props.getProperty('EMPLOYEE_ACCESS_ENABLED')==='true',backupConfigured:!!props.getProperty('BACKUP_FOLDER_ID'),backupFresh:Number.isFinite(age)&&age<=now&&now-age<=36*3600000&&!props.getProperty('LAST_BACKUP_ERROR'),lastBackup:last||null};
